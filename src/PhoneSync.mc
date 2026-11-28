@@ -1,19 +1,20 @@
 import Toybox.Application;
 import Toybox.Communications;
 import Toybox.Lang;
-import Toybox.StringUtil;
+import Toybox.WatchUi;
 
 (:background, :companion)
 module PhoneSync {
-    const BLOCK_BYTES = 768;
-    const BINARY_BLOCK_BYTES = 4096;
+    const BLOCK_BYTES = 4096;
 
     // Sync to the Android companion can be turned off in the settings.
     function enabled() as Lang.Boolean {
         return Application.Properties.getValue("phoneSync") != false;
     }
 
-    function reply(request as Lang.Dictionary) as Lang.Dictionary? {
+    // Audio leaves the watch only encrypted for a paired phone. Pairing needs the app open, so
+    // the background service passes no pairing.
+    function reply(request as Lang.Dictionary, pairing) as Lang.Dictionary? {
         if (!enabled()) {
             return null;
         }
@@ -25,13 +26,30 @@ module PhoneSync {
         var response = null;
         try {
             if (op.equals("ping")) {
-                response = { "op" => "pong" };
+                response = { "op" => "pong", "e2e" => 1 };
+                var keys = PhoneCrypto.keys();
+                if (keys != null) {
+                    response["pair"] = keys[0];
+                }
+                if (pairing != null && pairing.waiting()) {
+                    response["pairing"] = true;
+                }
+            } else if (op.equals("pair-start")) {
+                response =
+                    pairing == null
+                        ? { "op" => "pair-unavailable" }
+                        : { "op" => "pair-commit", "commit" => pairing.start() };
+            } else if (op.equals("pair-key")) {
+                response =
+                    pairing == null
+                        ? { "op" => "pair-unavailable" }
+                        : pairing.receive(request["key"]);
             } else if (op.equals("next")) {
                 response = offer();
             } else if (op.equals("read")) {
-                response = block(request["id"], request["offset"], request["binary"] == true);
+                response = block(request["id"], request["offset"], request["sealed"] == true);
             } else if (op.equals("saved")) {
-                response = confirm(request["id"], request["bytes"]);
+                response = confirm(request["id"], request["bytes"], request["mac"]);
             }
         } catch (e) {
             response = { "op" => "error" };
@@ -94,29 +112,39 @@ module PhoneSync {
         return { "op" => "missing", "id" => id };
     }
 
-    function block(id, offset, binary as Lang.Boolean) as Lang.Dictionary {
+    // The phone must pair before it gets audio or marks a note as delivered.
+    function locked(id) as Lang.Dictionary {
+        return { "op" => "locked", "id" => id };
+    }
+
+    function block(id, offset, sealed as Lang.Boolean) as Lang.Dictionary {
+        var keys = PhoneCrypto.keys();
+        if (!sealed || keys == null) {
+            return locked(id);
+        }
         var note = find(id);
         if (note == null || !(offset instanceof Lang.Number)) {
             return missing(id);
         }
-        var data = readBlock(note, offset, binary ? BINARY_BLOCK_BYTES : BLOCK_BYTES);
+        var data = readBlock(note, offset, BLOCK_BYTES);
         if (data == null) {
             return missing(id);
         }
+        var box = PhoneCrypto.seal(keys, id as Lang.String, note["bytes"], offset, data);
         return {
             "op" => "block",
             "id" => id,
             "offset" => offset,
-            "data" => binary
-                ? data
-                : StringUtil.convertEncodedString(data, {
-                      :fromRepresentation => StringUtil.REPRESENTATION_BYTE_ARRAY,
-                      :toRepresentation => StringUtil.REPRESENTATION_STRING_BASE64
-                  })
+            "data" => box[0],
+            "mac" => box[1]
         };
     }
 
-    function confirm(id, bytes) as Lang.Dictionary {
+    function confirm(id, bytes, mac) as Lang.Dictionary {
+        var keys = PhoneCrypto.keys();
+        if (keys == null || !PhoneCrypto.savedBy(keys, id, bytes, mac)) {
+            return locked(id);
+        }
         var note = find(id);
         if (note == null || bytes != note["bytes"]) {
             return missing(id);
@@ -168,6 +196,12 @@ module PhoneStatus {
         if ("error".equals(op)) {
             return "Phone sync failed";
         }
+        if ("locked".equals(op)) {
+            return "Pair phone to sync";
+        }
+        if ("pair-commit".equals(op)) {
+            return "Pairing with phone";
+        }
         if ("block".equals(op)) {
             for (var i = 0; i < items.size(); i++) {
                 var note = items[i] as Lang.Dictionary;
@@ -210,5 +244,21 @@ class PhoneHello extends Communications.ConnectionListener {
     }
     function onError() as Void {
         app.phoneLink(false);
+    }
+}
+
+// Stores the phone's keys only if the person accepts the code shown with this attempt.
+(:companion)
+class PairingDelegate extends WatchUi.ConfirmationDelegate {
+    var app as VoicenotesApp;
+    var attempt as Lang.Number;
+    function initialize(owner as VoicenotesApp, shown as Lang.Number) {
+        ConfirmationDelegate.initialize();
+        app = owner;
+        attempt = shown;
+    }
+    function onResponse(response as WatchUi.Confirm) as Lang.Boolean {
+        app.pairingAnswered(response == WatchUi.CONFIRM_YES, attempt);
+        return true;
     }
 }
