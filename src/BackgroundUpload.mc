@@ -32,7 +32,9 @@ class BackgroundUpload extends System.ServiceDelegate {
                 phoneReplies++;
                 try {
                     Communications.transmit(
-                        response, null, new PhoneReply(method(:phoneReplyFinished))
+                        response,
+                        null,
+                        new PhoneReply(method(:phoneReplyFinished))
                     );
                 } catch (e) {
                     phoneReplyFinished();
