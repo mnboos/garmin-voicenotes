@@ -21,9 +21,16 @@ Voicenotes Companion copies recordings from a paired fēnix 8 to a phone running
 
 **On phone** confirms that the phone saved a copy. You can play or share the recording from the inbox.
 
+## Sync with the watch app closed
+
+1. In Garmin Connect, open the Voicenotes watch app settings.
+2. Turn on **Sync to phone when the watch app is closed**. It is off by default.
+3. Open and close Voicenotes on the watch once to apply the setting.
+4. Open the Android inbox and tap **Sync now**.
+
 ## Turn off phone sync
 
-Sync to the companion is on by default. To keep recordings off your phone, turn off **Saved notes → Settings → Phone sync** on the watch, or **Sync recordings to the Android companion** in the app settings in Garmin Connect. The watch then ignores requests from the companion and hides **Sync now**. Uploads to your own receivers keep working.
+Sync to the companion is on by default. To keep recordings off your phone, turn off **Saved notes → Settings → Phone sync** on the watch, or **Sync recordings to the Android companion** in the app settings in Garmin Connect. The watch then ignores requests from the companion, also with the watch app closed, and hides **Sync now**. Uploads to your own receivers keep working.
 
 ## If a transfer pauses
 

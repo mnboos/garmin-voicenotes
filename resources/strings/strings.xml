@@ -7,6 +7,8 @@
     <string id="Server3Label">Target 3 HTTPS URL (optional)</string>
     <string id="Token3Label">Target 3 access token</string>
     <string id="AutoLabel">Automatically upload queued notes (also in background)</string>
+    <string id="PhoneSyncLabel">Sync recordings to the Android companion</string>
+    <string id="BackgroundPhoneSyncLabel">Sync to phone when the watch app is closed</string>
     <string id="AutoRecordLabel">Start recording when the app opens</string>
     <string id="VibrateLabel">Vibrate when recording starts</string>
     <string id="VibrateStopLabel">Vibrate when recording ends</string>
@@ -15,7 +17,6 @@
     <string id="AutoSaveLabel">Save recordings automatically</string>
     <string id="MaxLengthLabel">Maximum recording length</string>
     <string id="WarnLabel">Vibrate 10 seconds before the maximum length</string>
-    <string id="PhoneSyncLabel">Sync recordings to the Android companion</string>
     <string id="Len10s">10 seconds</string>
     <string id="Len30s">30 seconds</string>
     <string id="Len1m">1 minute</string>
