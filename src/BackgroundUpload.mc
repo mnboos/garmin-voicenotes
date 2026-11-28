@@ -20,7 +20,10 @@ class BackgroundUpload extends System.ServiceDelegate {
 
     (:companion)
     function onPhoneAppMessage(message as Communications.PhoneAppMessage) as Void {
-        if (Application.Properties.getValue("backgroundPhoneSync") != true) {
+        if (
+            !PhoneSync.enabled() ||
+            Application.Properties.getValue("backgroundPhoneSync") != true
+        ) {
             Background.deletePhoneAppMessageEvent();
             exitIfIdle();
             return;
