@@ -21,6 +21,7 @@ class VoicenotesApp extends Application.AppBase {
     var player = null;
     var phoneMessage = "";
     var phoneSyncActive = false;
+    var pairing = null;
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
     var autoStartPending = false;
@@ -54,6 +55,7 @@ class VoicenotesApp extends Application.AppBase {
         if (!phoneSyncActive) {
             return;
         }
+        pairing = new PhonePairing();
         Communications.registerForPhoneAppMessages(method(:onPhoneMessage));
         // Wake the companion before its next poll.
         phoneMessage = "Phone: waiting";
@@ -103,9 +105,12 @@ class VoicenotesApp extends Application.AppBase {
             return;
         }
         try {
-            var response = PhoneSync.reply(request);
+            var response = PhoneSync.reply(request, pairing);
             if (response != null) {
                 Communications.transmit(response, null, new PhoneReply(null));
+                if ("pair-key".equals(response["op"])) {
+                    showPairingCode();
+                }
                 var status = PhoneStatus.text(response, notes.items);
                 if (status != null) {
                     showPhoneStatus(status);
@@ -113,6 +118,29 @@ class VoicenotesApp extends Application.AppBase {
             }
         } catch (e) {
             showPhoneStatus("Phone sync failed");
+        }
+    }
+    (:companion)
+    function showPairingCode() as Void {
+        var code = (pairing as PhonePairing).code();
+        if (code == null) {
+            return;
+        }
+        WatchUi.pushView(
+            new WatchUi.Confirmation(
+                "Pair with phone?\nCode " + code.substring(0, 3) + " " + code.substring(3, 6)
+            ),
+            new PairingDelegate(self, (pairing as PhonePairing).attempt),
+            WatchUi.SLIDE_UP
+        );
+    }
+    (:companion)
+    function pairingAnswered(accepted as Lang.Boolean, attempt as Lang.Number) as Void {
+        var stored = (pairing as PhonePairing).finish(accepted, attempt);
+        if (stored) {
+            showPhoneStatus("Phone paired");
+        } else if (!accepted) {
+            showPhoneStatus("Pairing cancelled");
         }
     }
     (:companion)

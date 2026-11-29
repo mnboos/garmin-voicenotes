@@ -30,7 +30,7 @@ class BackgroundUpload extends System.ServiceDelegate {
         }
         var request = message.data;
         if (request instanceof Lang.Dictionary) {
-            var response = PhoneSync.reply(request);
+            var response = PhoneSync.reply(request, null);
             if (response != null) {
                 phoneReplies++;
                 try {

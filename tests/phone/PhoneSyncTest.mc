@@ -1,4 +1,5 @@
 import Toybox.Application;
+import Toybox.Cryptography;
 import Toybox.Lang;
 import Toybox.StringUtil;
 import Toybox.Test;
@@ -14,7 +15,53 @@ function ask(op as Lang.String, extra as Lang.Dictionary) as Lang.Dictionary? {
     for (var i = 0; i < keys.size(); i++) {
         request[keys[i]] = extra[keys[i]];
     }
-    return PhoneSync.reply(request);
+    return PhoneSync.reply(request, null);
+}
+
+function filled(size as Lang.Number, value as Lang.Number) as Lang.ByteArray {
+    var bytes = new [size]b;
+    for (var i = 0; i < size; i++) {
+        bytes[i] = value;
+    }
+    return bytes;
+}
+
+function hex(bytes as Lang.ByteArray) as Lang.String {
+    return (
+        StringUtil.convertEncodedString(bytes, {
+            :fromRepresentation => StringUtil.REPRESENTATION_BYTE_ARRAY,
+            :toRepresentation => StringUtil.REPRESENTATION_STRING_HEX
+        }) as Lang.String
+    ).toLower();
+}
+
+function base64(bytes as Lang.ByteArray) as Lang.String {
+    return (
+        StringUtil.convertEncodedString(bytes, {
+            :fromRepresentation => StringUtil.REPRESENTATION_BYTE_ARRAY,
+            :toRepresentation => StringUtil.REPRESENTATION_STRING_BASE64
+        }) as Lang.String
+    );
+}
+
+// The vector tests/WatchCryptoTest.java checks in the Android companion.
+function vectorKeys() as Lang.Array {
+    return PhoneCrypto.derive(filled(32, 1), filled(64, 2), filled(64, 3))[0] as Lang.Array;
+}
+
+function pairPhone() as Void {
+    Application.Storage.setValue(PhoneCrypto.STORE, vectorKeys());
+}
+
+function read(id as Lang.String, offset) as Lang.Dictionary? {
+    return ask("read", { "id" => id, "offset" => offset, "sealed" => true });
+}
+
+function save(id as Lang.String, bytes) as Lang.Dictionary? {
+    var mac = PhoneCrypto.hmac(vectorKeys()[2] as Lang.ByteArray, [
+        PhoneCrypto.text("saved\n" + id + "\n" + bytes + "\n")
+    ]);
+    return ask("saved", { "id" => id, "bytes" => bytes, "mac" => base64(mac) });
 }
 
 function op(reply as Lang.Dictionary?) as Lang.String? {
@@ -22,7 +69,11 @@ function op(reply as Lang.Dictionary?) as Lang.String? {
 }
 
 // Byte p of every stored test note is p % 256, so any block can be checked from its offset.
-function storeNote(id as Lang.String, bytes as Lang.Number, state as Lang.String) as Lang.Dictionary {
+function storeNote(
+    id as Lang.String,
+    bytes as Lang.Number,
+    state as Lang.String
+) as Lang.Dictionary {
     var pattern = new [256]b;
     for (var i = 0; i < 256; i++) {
         pattern[i] = i;
@@ -48,19 +99,34 @@ function storeNote(id as Lang.String, bytes as Lang.Number, state as Lang.String
     };
 }
 
-function decode(reply as Lang.Dictionary) as Lang.ByteArray {
-    return (
-        StringUtil.convertEncodedString(reply["data"], {
-            :fromRepresentation => StringUtil.REPRESENTATION_STRING_BASE64,
-            :toRepresentation => StringUtil.REPRESENTATION_BYTE_ARRAY
-        }) as Lang.ByteArray
+// What the phone does: check the MAC, decrypt, and remove the padding.
+function decode(reply as Lang.Dictionary, size as Lang.Number) as Lang.ByteArray {
+    var keys = vectorKeys();
+    var sealed = reply["data"] as Lang.ByteArray;
+    var header = PhoneCrypto.text(
+        "block\n" + reply["id"] + "\n" + size + "\n" + reply["offset"] + "\n"
     );
+    Test.assert(PhoneCrypto.hmac(keys[2] as Lang.ByteArray, [header, sealed]).equals(reply["mac"]));
+    var cipher = new Cryptography.Cipher({
+        :algorithm => Cryptography.CIPHER_AES256,
+        :mode => Cryptography.MODE_CBC,
+        :key => keys[1] as Lang.ByteArray,
+        :iv => sealed.slice(0, 16)
+    });
+    var plain = cipher.decrypt(sealed.slice(16, null));
+    var pad = plain[plain.size() - 1];
+    Test.assert(pad >= 1 && pad <= 16);
+    return plain.slice(0, plain.size() - pad);
 }
 
-function checkBlock(reply as Lang.Dictionary, offset as Lang.Number) as Lang.Number {
+function checkBlock(
+    reply as Lang.Dictionary,
+    offset as Lang.Number,
+    total as Lang.Number
+) as Lang.Number {
     Test.assertEqual("block", reply["op"]);
     Test.assertEqual(offset, reply["offset"]);
-    var data = decode(reply);
+    var data = decode(reply, total);
     var size = data.size();
     Test.assert(size > 0 && size <= PhoneSync.BLOCK_BYTES);
     // Blocks never cross a storage chunk, so each read loads one chunk.
@@ -77,11 +143,15 @@ function phoneProtocolBasics(logger) {
         Test.assertEqual("pong", op(ask("ping", {})));
         Test.assertEqual("empty", op(ask("next", {})));
         Test.assert(ask("bogus", {}) == null);
-        Test.assert(PhoneSync.reply({ "v" => 2, "rid" => "r", "op" => "ping" }) == null);
-        Test.assert(PhoneSync.reply({ "v" => 1, "op" => "ping" }) == null);
+        Test.assert(PhoneSync.reply({ "v" => 2, "rid" => "r", "op" => "ping" }, null) == null);
+        Test.assert(PhoneSync.reply({ "v" => 1, "op" => "ping" }, null) == null);
         var reply = ask("ping", {}) as Lang.Dictionary;
         Test.assertEqual("r", reply["rid"]);
         Test.assertEqual(1, reply["v"]);
+        Test.assertEqual(1, reply["e2e"]);
+        Test.assert(reply["pair"] == null);
+        pairPhone();
+        Test.assertEqual(vectorKeys()[0], (ask("ping", {}) as Lang.Dictionary)["pair"]);
     } finally {
         Application.Storage.clearValues();
     }
@@ -106,11 +176,12 @@ function phoneSkipsUnsendableNotes(logger) {
         Test.assertEqual("partial", offer["id"]);
         Test.assertEqual(20, offer["bytes"]);
         Test.assertEqual("wav", offer["ext"]);
-        Test.assertEqual("missing", op(ask("read", { "id" => "deleting", "offset" => 0 })));
-        Test.assertEqual("missing", op(ask("read", { "id" => "recording", "offset" => 0 })));
-        Test.assertEqual("missing", op(ask("saved", { "id" => "deleting", "bytes" => 10 })));
-        Test.assertEqual("missing", op(ask("read", { "id" => "draft", "offset" => 0, "binary" => true })));
-        Test.assertEqual("missing", op(ask("saved", { "id" => "draft", "bytes" => 10 })));
+        pairPhone();
+        Test.assertEqual("missing", op(read("deleting", 0)));
+        Test.assertEqual("missing", op(read("recording", 0)));
+        Test.assertEqual("missing", op(save("deleting", 10)));
+        Test.assertEqual("missing", op(read("draft", 0)));
+        Test.assertEqual("missing", op(save("draft", 10)));
         Test.assert(Application.Storage.getValue("phone:draft") == null);
     } finally {
         Application.Storage.clearValues();
@@ -125,16 +196,17 @@ function phoneReportsMissingAudio(logger) {
         var note = storeNote("gap", 3 * CHUNK_BYTES, "saved");
         Application.Storage.setValue("notes", [note]);
         Application.Storage.deleteValue("gap:1");
-        Test.assertEqual("block", op(ask("read", { "id" => "gap", "offset" => 0 })));
-        Test.assertEqual("missing", op(ask("read", { "id" => "gap", "offset" => CHUNK_BYTES })));
-        Test.assertEqual("missing", op(ask("read", { "id" => "gap", "offset" => -1 })));
-        Test.assertEqual("missing", op(ask("read", { "id" => "gap", "offset" => 3 * CHUNK_BYTES })));
-        Test.assertEqual("missing", op(ask("read", { "id" => "gap", "offset" => "0" })));
-        Test.assertEqual("missing", op(ask("read", { "id" => "gap" })));
-        Test.assertEqual("missing", op(ask("read", { "id" => "nope", "offset" => 0 })));
-        Test.assertEqual("missing", op(ask("read", { "offset" => 0 })));
-        Test.assertEqual("missing", op(ask("saved", { "id" => "gap", "bytes" => 1 })));
-        Test.assertEqual("gap", ask("saved", { "id" => "gap", "bytes" => 1 })["id"]);
+        pairPhone();
+        Test.assertEqual("block", op(read("gap", 0)));
+        Test.assertEqual("missing", op(read("gap", CHUNK_BYTES)));
+        Test.assertEqual("missing", op(read("gap", -1)));
+        Test.assertEqual("missing", op(read("gap", 3 * CHUNK_BYTES)));
+        Test.assertEqual("missing", op(read("gap", "0")));
+        Test.assertEqual("missing", op(read("gap", null)));
+        Test.assertEqual("missing", op(read("nope", 0)));
+        Test.assertEqual("missing", op(ask("read", { "offset" => 0, "sealed" => true })));
+        Test.assertEqual("missing", op(save("gap", 1)));
+        Test.assertEqual("gap", save("gap", 1)["id"]);
         Test.assert(Application.Storage.getValue("phone:gap") == null);
     } finally {
         Application.Storage.clearValues();
@@ -148,8 +220,9 @@ function phoneReportsFailure(logger) {
     try {
         // A damaged catalogue fails the lookup itself, which is not the same as a missing note.
         Application.Storage.setValue("notes", [{ "id" => "bad" }]);
+        pairPhone();
         Test.assertEqual("error", op(ask("next", {})));
-        Test.assertEqual("error", op(ask("read", { "id" => "bad", "offset" => 0 })));
+        Test.assertEqual("error", op(read("bad", 0)));
     } finally {
         Application.Storage.clearValues();
     }
@@ -161,6 +234,7 @@ function phoneSendsLargeNote(logger) {
     Application.Storage.clearValues();
     try {
         Application.Storage.setValue("notes", [storeNote("big", LARGE_BYTES, "saved")]);
+        pairPhone();
         var offer = ask("next", {}) as Lang.Dictionary;
         Test.assertEqual("offer", offer["op"]);
         Test.assertEqual(LARGE_BYTES, offer["bytes"]);
@@ -168,13 +242,13 @@ function phoneSendsLargeNote(logger) {
         var offset = 0;
         var blocks = 0;
         while (offset < LARGE_BYTES) {
-            offset += checkBlock(ask("read", { "id" => "big", "offset" => offset }), offset);
+            offset += checkBlock(read("big", offset), offset, LARGE_BYTES);
             blocks++;
         }
         Test.assertEqual(LARGE_BYTES, offset);
         logger.debug("large note sent in " + blocks + " blocks");
 
-        Test.assertEqual("confirmed", op(ask("saved", { "id" => "big", "bytes" => LARGE_BYTES })));
+        Test.assertEqual("confirmed", op(save("big", LARGE_BYTES)));
         Test.assertEqual("empty", op(ask("next", {})));
     } finally {
         Application.Storage.clearValues();
@@ -186,21 +260,15 @@ function phoneSendsLargeNote(logger) {
 function phoneResumesMidTransfer(logger) {
     Application.Storage.clearValues();
     try {
-        Application.Storage.setValue("notes", [storeNote("resume", 3 * CHUNK_BYTES, "saved")]);
-        var binary = ask("read", { "id" => "resume", "offset" => CHUNK_BYTES, "binary" => true });
-        Test.assertEqual("block", op(binary));
-        var data = binary["data"] as Lang.ByteArray;
-        Test.assertEqual(CHUNK_BYTES, data.size());
-        Test.assertEqual(0, data[0]);
-        Test.assertEqual(255, data[CHUNK_BYTES - 1]);
-        // Mid-block, near a chunk end, and inside a later chunk.
-        Test.assertEqual(PhoneSync.BLOCK_BYTES, checkBlock(ask("read", { "id" => "resume", "offset" => 1000 }), 1000));
-        Test.assertEqual(100, checkBlock(ask("read", { "id" => "resume", "offset" => 3996 }), 3996));
-        Test.assertEqual(
-            PhoneSync.BLOCK_BYTES,
-            checkBlock(ask("read", { "id" => "resume", "offset" => 9001 }), 9001)
-        );
-        Test.assertEqual(1, checkBlock(ask("read", { "id" => "resume", "offset" => 12287 }), 12287));
+        var total = 3 * CHUNK_BYTES;
+        Application.Storage.setValue("notes", [storeNote("resume", total, "saved")]);
+        pairPhone();
+        Test.assertEqual(CHUNK_BYTES, checkBlock(read("resume", CHUNK_BYTES), CHUNK_BYTES, total));
+        // Mid-chunk, near a chunk end, and inside a later chunk.
+        Test.assertEqual(CHUNK_BYTES - 1000, checkBlock(read("resume", 1000), 1000, total));
+        Test.assertEqual(100, checkBlock(read("resume", 3996), 3996, total));
+        Test.assertEqual(3 * CHUNK_BYTES - 9001, checkBlock(read("resume", 9001), 9001, total));
+        Test.assertEqual(1, checkBlock(read("resume", 12287), 12287, total));
     } finally {
         Application.Storage.clearValues();
     }
@@ -214,11 +282,117 @@ function phoneStatusTexts(logger) {
     Test.assertEqual("Sent to phone", PhoneStatus.text({ "op" => "confirmed" }, items));
     Test.assertEqual("Note unavailable", PhoneStatus.text({ "op" => "missing" }, items));
     Test.assertEqual("Phone sync failed", PhoneStatus.text({ "op" => "error" }, items));
+    Test.assertEqual("Pair phone to sync", PhoneStatus.text({ "op" => "locked" }, items));
     Test.assertEqual(
         "To phone 50%",
         PhoneStatus.text({ "op" => "block", "id" => "n", "offset" => 1000 }, items)
     );
     Test.assert(PhoneStatus.text({ "op" => "block", "id" => "x", "offset" => 0 }, items) == null);
     Test.assert(PhoneStatus.text({ "op" => "offer" }, items) == null);
+    return true;
+}
+
+// Must match tests/WatchCryptoTest.java in the Android companion byte for byte.
+(:test)
+function phoneCryptoMatchesCompanion(logger) {
+    var derived = PhoneCrypto.derive(filled(32, 1), filled(64, 2), filled(64, 3));
+    var keys = derived[0] as Lang.Array;
+    Test.assertEqual("39b7aa647c599c38", (keys[0] as Lang.String).toLower());
+    Test.assertEqual("301993", derived[1]);
+    Test.assertEqual(
+        "f6a563b9549cc520b7318f56e1148b97a7a5497231261d627e73e622eb665c5d",
+        hex(PhoneCrypto.watchTag(keys))
+    );
+    Test.assertEqual(
+        "6858c241d539dae4225f6229d0ac7a5b5b94a2d3e54a474488a2770debbe6155",
+        hex(PhoneCrypto.hmac(keys[2] as Lang.ByteArray, [PhoneCrypto.text("saved\na1-2\n4097\n")]))
+    );
+    return true;
+}
+
+(:test)
+function phoneRefusesPlainTransfers(logger) {
+    Application.Storage.clearValues();
+    try {
+        Application.Storage.setValue("notes", [storeNote("n", 100, "saved")]);
+        // Without a pairing nothing leaves the watch.
+        Test.assertEqual("locked", op(read("n", 0)));
+        Test.assertEqual("locked", op(save("n", 100)));
+        pairPhone();
+        Test.assertEqual("locked", op(ask("read", { "id" => "n", "offset" => 0 })));
+        Test.assertEqual(
+            "locked",
+            op(ask("read", { "id" => "n", "offset" => 0, "binary" => true }))
+        );
+        Test.assertEqual("locked", op(ask("saved", { "id" => "n", "bytes" => 100 })));
+        Test.assertEqual(
+            "locked",
+            op(ask("saved", { "id" => "n", "bytes" => 100, "mac" => base64(filled(32, 0)) }))
+        );
+        Test.assert(Application.Storage.getValue("phone:n") == null);
+        var block = read("n", 0) as Lang.Dictionary;
+        var audio = Application.Storage.getValue("n:0") as Lang.ByteArray;
+        Test.assert(!(block["data"] as Lang.ByteArray).slice(16, 116).equals(audio));
+        Test.assertEqual(100, checkBlock(block, 0, 100));
+        Test.assertEqual("confirmed", op(save("n", 100)));
+    } finally {
+        Application.Storage.clearValues();
+    }
+    return true;
+}
+
+(:test)
+function phonePairsInTheForeground(logger) {
+    Application.Storage.clearValues();
+    try {
+        Test.assertEqual("pair-unavailable", op(ask("pair-start", {})));
+        var pairing = new PhonePairing();
+        var request = { "v" => 1, "rid" => "r", "op" => "pair-start" };
+        var commit = PhoneSync.reply(request, pairing) as Lang.Dictionary;
+        Test.assertEqual("pair-commit", commit["op"]);
+
+        // Play the phone with a second key pair.
+        var phone = new Cryptography.KeyPair({
+            :algorithm => Cryptography.KEY_PAIR_ELLIPTIC_CURVE_SECP256R1
+        });
+        var phoneKey = phone.getPublicKey().getBytes();
+        request = { "v" => 1, "rid" => "r", "op" => "pair-key", "key" => base64(phoneKey) };
+        var answer = PhoneSync.reply(request, pairing) as Lang.Dictionary;
+        Test.assertEqual("pair-key", answer["op"]);
+        var watchKey = answer["key"] as Lang.ByteArray;
+        Test.assert(PhoneCrypto.sha256(watchKey).equals(commit["commit"]));
+        Test.assert(pairing.waiting());
+        Test.assertEqual(
+            true,
+            (
+                PhoneSync.reply({ "v" => 1, "rid" => "r", "op" => "ping" }, pairing) as
+                    Lang.Dictionary
+            )["pairing"]
+        );
+
+        var agreement = new Cryptography.KeyAgreement({
+            :protocol => Cryptography.KEY_AGREEMENT_ECDH,
+            :privateKey => phone.getPrivateKey()
+        });
+        agreement.addKey(
+            Cryptography.createPublicKey(
+                Cryptography.KEY_PAIR_ELLIPTIC_CURVE_SECP256R1 as Cryptography.HashAlgorithm,
+                watchKey
+            )
+        );
+        var derived = PhoneCrypto.derive(agreement.generateSecret(), phoneKey, watchKey);
+        Test.assert(PhoneCrypto.watchTag(derived[0] as Lang.Array).equals(answer["tag"]));
+        Test.assertEqual(derived[1], pairing.code());
+
+        // A stale answer does not store anything; the matching one does.
+        Test.assert(!pairing.finish(true, pairing.attempt - 1));
+        Test.assert(PhoneCrypto.keys() == null);
+        Test.assert(pairing.finish(true, pairing.attempt));
+        Test.assertEqual((derived[0] as Lang.Array)[0], (PhoneCrypto.keys() as Lang.Array)[0]);
+        Test.assert(!pairing.waiting());
+        logger.debug("pairing code " + derived[1]);
+    } finally {
+        Application.Storage.clearValues();
+    }
     return true;
 }

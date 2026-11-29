@@ -3,6 +3,8 @@
 **Sync**
 
 - Turn off sync to the Android companion with **Phone sync** in the watch settings or in Garmin Connect
+- Encrypt recordings end-to-end for the Android companion: pair once by comparing a six-digit code on the watch and phone, and Garmin Connect relays only ciphertext
+- Send recordings to the companion only after pairing. Older companion versions can no longer receive recordings
 
 # 26.11.3
 

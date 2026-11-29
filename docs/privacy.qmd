@@ -11,7 +11,7 @@ The developer does not collect personal data through Voicenotes Companion. The a
 
 ## Watch sync and on-device processing
 
-The app uses Garmin Connect to transfer voice recordings from your paired Garmin watch to your phone. It keeps recordings, transcripts, tags, and settings in private app storage. On-device transcription processes recordings on your phone.
+The app uses Garmin Connect to transfer voice recordings from your paired Garmin watch to your phone. The watch encrypts each recording for your phone (AES-256 with keys agreed when you pair, and checked with a code shown on both devices), so Garmin Connect relays only ciphertext. Garmin Connect can still see when a transfer happens, a recording's size and recording time. The app keeps recordings, transcripts, tags, and settings in private app storage. On-device transcription processes recordings on your phone.
 
 When you download a speech model, the app contacts Hugging Face. Hugging Face receives standard connection information such as your IP address. The download request contains no recordings or transcripts.
 
