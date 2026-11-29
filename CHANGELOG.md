@@ -1,10 +1,24 @@
-# Unreleased
+# 26.11.4
 
 **Sync**
 
-- Turn off sync to the Android companion with **Phone sync** in the watch settings or in Garmin Connect
-- Encrypt recordings end-to-end for the Android companion: pair once by comparing a six-digit code on the watch and phone, and Garmin Connect relays only ciphertext
-- Send recordings to the companion only after pairing. Older companion versions can no longer receive recordings
+- Update Voicenotes Companion on Android and pair it with the watch by confirming a matching six-digit code on both devices. Phone transfers are now end-to-end encrypted and require a compatible companion version
+- Enable **Sync to phone when the watch app is closed** in Garmin Connect to let the companion pull saved recordings after you close Voicenotes on the watch
+- Turn off **Phone sync** in the watch settings or in Garmin Connect to disable companion transfers. Uploads to configured receivers still work
+- Transfer larger recordings to the Android companion and see their transfer status
+
+**Recording**
+
+- Choose sound and vibration feedback for the start and end of a recording
+- Turn off automatic saving to choose whether to keep or discard each recording before it syncs
+
+**Receiver**
+
+- Enforce the receiver’s storage limit when finalizing an upload
+
+**Documentation**
+
+- Add guides for Android companion setup and Home Assistant notifications
 
 # 26.11.3
 
