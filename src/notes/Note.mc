@@ -119,16 +119,16 @@ module NoteStorage {
     }
 
     function requiredString(record as StoredNoteRecord, key as Lang.String) as Lang.String {
-        var value = record[key];
-        if (value instanceof Lang.String) {
+        var value = FieldDecode.string(record[key]);
+        if (value != null) {
             return value;
         }
         throw new Lang.InvalidValueException("Expected string in note field " + key);
     }
 
     function requiredNumber(record as StoredNoteRecord, key as Lang.String) as Lang.Number {
-        var value = record[key];
-        if (value instanceof Lang.Number) {
+        var value = FieldDecode.number(record[key]);
+        if (value != null) {
             return value;
         }
         throw new Lang.InvalidValueException("Expected number in note field " + key);

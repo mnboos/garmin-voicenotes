@@ -9,16 +9,6 @@ typedef PhoneResponse as
 typedef PhoneReplyCallback as (Method() as Void);
 
 (:background, :companion)
-enum PhoneOperation {
-    PHONE_PING,
-    PHONE_PAIR_START,
-    PHONE_PAIR_KEY,
-    PHONE_NEXT,
-    PHONE_READ,
-    PHONE_SAVED
-}
-
-(:background, :companion)
 module PhoneSync {
     const BLOCK_BYTES = 4096;
 
@@ -45,18 +35,13 @@ module PhoneSync {
 
     function decodeOperation(op as Lang.String) as PhoneOperation? {
         switch (op) {
-            case "ping":
-                return PHONE_PING;
-            case "pair-start":
-                return PHONE_PAIR_START;
-            case "pair-key":
-                return PHONE_PAIR_KEY;
-            case "next":
-                return PHONE_NEXT;
-            case "read":
-                return PHONE_READ;
-            case "saved":
-                return PHONE_SAVED;
+            case PHONE_PING:
+            case PHONE_PAIR_START:
+            case PHONE_PAIR_KEY:
+            case PHONE_NEXT:
+            case PHONE_READ:
+            case PHONE_SAVED:
+                return op as PhoneOperation;
         }
         return null;
     }
@@ -65,15 +50,10 @@ module PhoneSync {
         if (!(message instanceof Lang.Dictionary)) {
             return null;
         }
-        var version = message["v"];
-        var rid = message["rid"];
-        var op = message["op"];
-        if (
-            !(version instanceof Lang.Number) ||
-            version != 1 ||
-            !(rid instanceof Lang.String) ||
-            !(op instanceof Lang.String)
-        ) {
+        var fields = message as Lang.Dictionary<Lang.Object, Lang.Object?>;
+        var rid = FieldDecode.string(fields["rid"]);
+        var op = FieldDecode.string(fields["op"]);
+        if (FieldDecode.number(fields["v"]) != 1 || rid == null || op == null) {
             return null;
         }
         var operation = decodeOperation(op);
@@ -81,24 +61,19 @@ module PhoneSync {
             return null;
         }
         var request = new PhoneRequest(operation, rid);
-        var id = message["id"];
-        var key = message["key"];
-        var offset = message["offset"];
-        var sealed = message["sealed"];
-        var bytes = message["bytes"];
-        var mac = message["mac"];
-        request.id = id instanceof Lang.String ? id : null;
-        request.key = key instanceof Lang.String ? key : null;
-        request.offset = offset instanceof Lang.Number ? offset : null;
-        request.sealed = sealed instanceof Lang.Boolean ? sealed : false;
-        request.bytes = bytes instanceof Lang.Number ? bytes : null;
-        request.mac = mac instanceof Lang.String ? mac : null;
+        var sealed = fields["sealed"];
+        request.id = FieldDecode.string(fields["id"]);
+        request.key = FieldDecode.string(fields["key"]);
+        request.offset = FieldDecode.number(fields["offset"]);
+        request.sealed = sealed instanceof Lang.Boolean && sealed;
+        request.bytes = FieldDecode.number(fields["bytes"]);
+        request.mac = FieldDecode.string(fields["mac"]);
         return request;
     }
 
     function answer(request as PhoneRequest, pairing as PhonePairing?) as PhoneResponse {
         try {
-            if (request.operation == PHONE_PING) {
+            if (PHONE_PING.equals(request.operation)) {
                 var response = pong();
                 var keys = PhoneCrypto.keys();
                 if (keys != null) {
@@ -108,29 +83,29 @@ module PhoneSync {
                     response["pairing"] = true;
                 }
                 return response;
-            } else if (request.operation == PHONE_PAIR_START) {
+            } else if (PHONE_PAIR_START.equals(request.operation)) {
                 return pairing == null
-                    ? { "op" => "pair-unavailable" }
-                    : { "op" => "pair-commit", "commit" => pairing.start() };
-            } else if (request.operation == PHONE_PAIR_KEY) {
+                    ? { "op" => PHONE_PAIR_UNAVAILABLE }
+                    : { "op" => PHONE_PAIR_COMMIT, "commit" => pairing.start() };
+            } else if (PHONE_PAIR_KEY.equals(request.operation)) {
                 return pairing == null
-                    ? { "op" => "pair-unavailable" }
+                    ? { "op" => PHONE_PAIR_UNAVAILABLE }
                     : pairing.receive(request.key);
-            } else if (request.operation == PHONE_NEXT) {
+            } else if (PHONE_NEXT.equals(request.operation)) {
                 return offer();
-            } else if (request.operation == PHONE_READ) {
+            } else if (PHONE_READ.equals(request.operation)) {
                 return block(request.id, request.offset, request.sealed);
-            } else if (request.operation == PHONE_SAVED) {
+            } else if (PHONE_SAVED.equals(request.operation)) {
                 return confirm(request.id, request.bytes, request.mac);
             }
         } catch (e) {
             Log.warn("Handle phone sync request", e);
         }
-        return { "op" => "error" };
+        return { "op" => PHONE_ERROR };
     }
 
     function pong() as PhoneResponse {
-        return { "op" => "pong", "e2e" => 1 };
+        return { "op" => PHONE_PONG, "e2e" => 1 };
     }
 
     function catalogue() as Lang.Array<Note> {
@@ -168,24 +143,24 @@ module PhoneSync {
                 continue;
             }
             return {
-                "op" => "offer",
+                "op" => PHONE_OFFER,
                 "id" => note.id,
                 "bytes" => note.bytes,
                 "ext" => note.extension,
                 "created" => note.created
             };
         }
-        return { "op" => "empty" };
+        return { "op" => PHONE_EMPTY };
     }
 
     // The requested note or audio does not exist. "error" means the lookup itself failed.
     function missing(id as Lang.String?) as PhoneResponse {
-        return { "op" => "missing", "id" => id };
+        return { "op" => PHONE_MISSING, "id" => id };
     }
 
     // The phone must pair before it gets audio or marks a note as delivered.
     function locked(id as Lang.String?) as PhoneResponse {
-        return { "op" => "locked", "id" => id };
+        return { "op" => PHONE_LOCKED, "id" => id };
     }
 
     function block(
@@ -207,7 +182,7 @@ module PhoneSync {
         }
         var box = PhoneCrypto.seal(keys, note.id, note.bytes, offset, data);
         return {
-            "op" => "block",
+            "op" => PHONE_BLOCK,
             "id" => id,
             "offset" => offset,
             "data" => box.data,
@@ -229,7 +204,7 @@ module PhoneSync {
             return missing(id);
         }
         NoteStorage.savePhoneReceipt(note.id);
-        return { "op" => "confirmed", "id" => note.id };
+        return { "op" => PHONE_CONFIRMED, "id" => note.id };
     }
 
     function readBlock(
@@ -263,26 +238,26 @@ module PhoneSync {
 module PhoneStatus {
     function text(response as PhoneResponse, items as Lang.Array<Note>) as Lang.String? {
         var op = response["op"];
-        if ("pong".equals(op)) {
+        if (PHONE_PONG.equals(op)) {
             return "Phone connected";
         }
-        if ("confirmed".equals(op)) {
+        if (PHONE_CONFIRMED.equals(op)) {
             return "Sent to phone";
         }
-        if ("missing".equals(op)) {
+        if (PHONE_MISSING.equals(op)) {
             return "Note unavailable";
         }
-        if ("error".equals(op)) {
+        if (PHONE_ERROR.equals(op)) {
             return "Phone sync failed";
         }
-        if ("locked".equals(op)) {
+        if (PHONE_LOCKED.equals(op)) {
             return "Pair phone to sync";
         }
-        if ("pair-commit".equals(op)) {
+        if (PHONE_PAIR_COMMIT.equals(op)) {
             return "Pairing with phone";
         }
         var offset = response["offset"];
-        if ("block".equals(op) && offset instanceof Lang.Number) {
+        if (PHONE_BLOCK.equals(op) && offset instanceof Lang.Number) {
             for (var i = 0; i < items.size(); i++) {
                 var note = items[i];
                 if (note.bytes > 0 && note.id.equals(response["id"])) {
