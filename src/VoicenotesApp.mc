@@ -508,7 +508,7 @@ class HomeView extends WatchUi.View {
         var status = app.notes.items.size() + " notes";
         if (app.recorder.active) {
             status =
-                app.recorder.note["seconds"] +
+                (app.recorder.elapsedMs() / 1000.0).format("%.1f") +
                 (app.recorder.limit > 0 ? " / " + app.recorder.limit + " s" : " seconds");
         }
         dc.drawText(w / 2, h * 0.59, Graphics.FONT_SMALL, status, Graphics.TEXT_JUSTIFY_CENTER);
