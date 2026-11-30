@@ -21,12 +21,13 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "ch.voicenotes.inbox.e2e"
 ACTIVITY = PACKAGE + "/ch.voicenotes.inbox.InboxActivity"
 BACKGROUND_WINDOW_SECONDS = 25
+WINDOWS = sys.platform == "win32"
 SIZE = 32044
 SHA256 = "953ea453dce7245c7e2153012000d3bf686cee2b75cc6d30f60da90812b64022"
 
 
-def run(*args, check=True, env=None):
-    result = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, timeout=90)
+def run(*args, check=True, env=None, timeout=90):
+    result = subprocess.run(args, cwd=ROOT, env=env, capture_output=True, timeout=timeout)
     if check and result.returncode:
         raise RuntimeError(f"{args[0]} failed: {result.stderr.decode(errors='replace') or result.stdout.decode(errors='replace')}")
     return result
@@ -40,6 +41,66 @@ def wait_for(label, probe, seconds=35):
             return value
         time.sleep(0.2)
     raise RuntimeError(f"Timed out waiting for {label}")
+
+
+def listening(port):
+    with socket.socket() as probe:
+        probe.settimeout(0.3)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def emulator_devices(adb):
+    devices = run(adb, "devices").stdout.decode().splitlines()
+    return dict(match.groups() for line in devices
+                if (match := re.fullmatch(r"(emulator-\d+)\s+(\S+)", line)))
+
+
+def select_emulator(adb, emulator, serial, avd):
+    if serial and not re.fullmatch(r"emulator-\d+", serial):
+        raise RuntimeError("--serial must name an Android emulator, for example emulator-5554.")
+    devices = emulator_devices(adb)
+    if serial:
+        if serial not in devices:
+            raise RuntimeError(f"Android emulator {serial} is absent. Omit --serial to boot an AVD.")
+    elif len(devices) == 1:
+        serial = next(iter(devices))
+    elif devices:
+        raise RuntimeError(f"Multiple Android emulators are running: {', '.join(devices)}. Select one with --serial.")
+    else:
+        available = run(emulator, "-list-avds").stdout.decode().splitlines()
+        if avd is None and len(available) == 1:
+            avd = available[0]
+        if avd not in available:
+            choices = ", ".join(available) or "none installed"
+            raise RuntimeError(f"Available Android virtual devices: {choices}. Select one with --avd.")
+        print(f"Starting Android emulator {avd}.", flush=True)
+        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
+        boot_args = ["-no-snapshot-load"] if WINDOWS else []
+        emulator_process = subprocess.Popen([emulator, "-avd", avd, *boot_args], cwd=ROOT,
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                            **options)
+
+        def booted_serial():
+            if emulator_process.poll() not in (None, 0):
+                raise RuntimeError(f"Android emulator {avd} exited with code {emulator_process.returncode}")
+            for candidate, state in emulator_devices(adb).items():
+                if state == "device" and run(
+                    adb, "-s", candidate, "emu", "avd", "name", check=False
+                ).stdout.decode().splitlines()[:1] == [avd]:
+                    return candidate
+            return None
+
+        serial = wait_for(f"Android emulator {avd} to connect", booted_serial, seconds=180)
+
+    def android_ready():
+        if emulator_devices(adb).get(serial) != "device":
+            return False
+        return run(adb, "-s", serial, "shell", "getprop", "sys.boot_completed",
+                   check=False, timeout=10).stdout.strip() == b"1"
+
+    wait_for(f"Android emulator {serial} to finish booting", android_ready, seconds=180)
+    print(f"Using Android emulator {serial}.", flush=True)
+    return serial
 
 
 class Tether:
@@ -124,10 +185,11 @@ class Tether:
 
 
 class Suite:
-    def __init__(self, adb, serial, sdk, output):
+    def __init__(self, adb, serial, sdk, output, openssl):
         self.adb = (adb, "-s", serial)
         self.sdk = sdk
         self.output = output
+        self.openssl = openssl
         self.watch_log = output / "watch.log"
         self.launches = []
 
@@ -143,6 +205,7 @@ class Suite:
         return log
 
     def start_phone(self):
+        print("Installing the isolated Android test app.", flush=True)
         self.phone("install", "-r", ROOT / "bin/android/Voicenotes-test.apk")
         if self.phone("shell", "pm", "clear", PACKAGE).stdout.strip() != b"Success":
             raise RuntimeError("Android could not clear the isolated test inbox")
@@ -181,30 +244,35 @@ class Suite:
         )
         key = self.output.parent / "test-key.der"
         if not key.exists():
-            run("openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:4096",
+            run(self.openssl, "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:4096",
                 "-out", self.output / "test-key.pem")
-            run("openssl", "pkcs8", "-topk8", "-nocrypt", "-outform", "DER",
+            run(self.openssl, "pkcs8", "-topk8", "-nocrypt", "-outform", "DER",
                 "-in", self.output / "test-key.pem", "-out", key)
             (self.output / "test-key.pem").unlink()
         self.artifact = self.output / "VNE2E.prg"
-        result = run(self.sdk / "bin/monkeyc",
+        result = run(self.sdk / ("bin/monkeyc.bat" if WINDOWS else "bin/monkeyc"),
                      "-f", jungle,
-                     "-o", self.artifact, "-y", key, "-w", "-r", "-d", "fenix847mm")
+                     "-o", self.artifact, "-y", key, "--typecheck", "3", "-w", "-r", "-d", "fenix847mm")
         (self.output / "build.log").write_bytes(result.stdout + result.stderr)
 
     def launch_watch(self):
+        launcher = self.sdk / ("bin/monkeydo.bat" if WINDOWS else "bin/monkeydo")
+        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
         with self.watch_log.open("ab") as log:
-            launch = subprocess.Popen([self.sdk / "bin/monkeydo", self.artifact, "fenix847mm"],
+            launch = subprocess.Popen([launcher, self.artifact, "fenix847mm"],
                                       cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-                                      start_new_session=True)
+                                      **options)
         self.launches.append(launch)
         return launch
 
     def stop_launchers(self):
         for launch in self.launches:
             if launch.poll() is None:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(launch.pid, signal.SIGTERM)
+                if WINDOWS:
+                    run("taskkill.exe", "/PID", str(launch.pid), "/T", "/F", check=False, timeout=10)
+                else:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(launch.pid, signal.SIGTERM)
                 launch.wait(timeout=5)
         self.launches.clear()
 
@@ -256,11 +324,13 @@ class Suite:
 
     def exercise(self, tether, require_background):
         first = self.open_watch(1)
-        print("In Garmin Simulator, choose adb Connection → Start.", flush=True)
-        wait_for("Garmin tether (adb Connection → Start)", tether.connected.is_set, 90)
-        wait_for("Garmin ping/pong", lambda: "Garmin ping/pong verified" in self.phone_log())
+        print("In Garmin Simulator, choose adb Connection > Start.", flush=True)
+        wait_for("Garmin tether (adb Connection > Start)", tether.connected.is_set, 90)
+        print("If a pairing code appears, confirm the matching code on both simulators.", flush=True)
+        wait_for("Garmin ping/pong", lambda: "Garmin ping/pong verified" in self.phone_log(), 90)
+        wait_for("first recording while pairing completes", lambda: self.audio(first), 90)
         self.verify_note(1, first)
-        print("PASS 1/3 · WAV saved, played automatically, and acknowledged", flush=True)
+        print("PASS 1/3 - WAV saved, played automatically, and acknowledged", flush=True)
 
         second = wait_for("second watch fixture", lambda: self.watch_event(r"queued 2 ([a-f0-9-]+)")).group(1)
         wait_for("mid-transfer checkpoint", lambda: len(self.audio(second, partial=True)) >= SIZE // 2, 30)
@@ -287,13 +357,13 @@ class Suite:
         self.verify_note(2, second)
         if self.files() != {first + ".wav", second + ".wav"}:
             raise RuntimeError("Unexpected inbox files after reconnect")
-        print(f"PASS 2/3 · resumed after Android restart at {len(saved)}/{SIZE} bytes with exactly one copy", flush=True)
+        print(f"PASS 2/3 - resumed after Android restart at {len(saved)}/{SIZE} bytes with exactly one copy", flush=True)
 
         third = wait_for("watch to exit with a queued note", lambda:
                          self.watch_event(r"exiting ([a-f0-9-]+)")).group(1)
         wait_for("watch app shutdown", lambda: self.watch_event(rf"stopped 3 {third}"))
         if not tether.connected.is_set():
-            print("Choose adb Connection → Start with the watch app exited.", flush=True)
+            print("Choose adb Connection > Start with the watch app exited.", flush=True)
             wait_for("Garmin tether with the watch app exited", tether.connected.is_set, 90)
         attempts = self.phone_log().count("Wrote ")
         wait_for("Android to request sync while the watch app is exited", lambda:
@@ -313,7 +383,7 @@ class Suite:
         if third != self.open_watch(3):
             raise RuntimeError("Queued note ID changed after reopening the watch app")
         tether.disconnect_watch.clear()
-        print("Choose adb Connection → Start for the reopened watch app.", flush=True)
+        print("Choose adb Connection > Start for the reopened watch app.", flush=True)
         wait_for("Garmin tether after reopening", tether.connected.is_set, 90)
         self.verify_note(3, third)
         if self.files() != {note + ".wav" for note in (first, second, third)}:
@@ -321,44 +391,51 @@ class Suite:
         if require_background and not background:
             raise RuntimeError("Garmin did not deliver the queued note while the watch app was exited")
         status = "background delivery" if background else "no background delivery, then verified foreground recovery"
-        print(f"PASS 3/3 · {status}", flush=True)
+        print(f"PASS 3/3 - {status}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
+    parser.add_argument("--avd", default=os.environ.get("VOICENOTES_ANDROID_AVD"),
+                        help="Android virtual device to boot when no emulator is running")
     parser.add_argument("--require-background", action="store_true")
     args = parser.parse_args()
-    if sys.platform != "darwin":
-        parser.error("this simulator suite is configured for macOS")
+    if not WINDOWS and sys.platform != "darwin":
+        parser.error("this simulator suite supports Windows and macOS")
     companion = Path(os.environ.get("VOICENOTES_COMPANION_DIR")
-                     or Path.home() / "src/garmin-voicenotes-companion").expanduser().resolve()
+                     or (ROOT.parent if WINDOWS else Path.home() / "src")
+                     / "garmin-voicenotes-companion").expanduser().resolve()
     companion_build = companion / "build-debug.sh"
     if not companion_build.is_file():
         parser.error(f"Android companion build script missing at {companion_build}. Set VOICENOTES_COMPANION_DIR.")
-    android = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-                   or Path.home() / "Library/Android/sdk")
-    adb = android / "platform-tools/adb"
-    devices = run(adb, "devices").stdout.decode().splitlines()
-    online = [line.split()[0] for line in devices if re.fullmatch(r"emulator-\d+\s+device", line)]
-    if not args.serial and len(online) == 1:
-        args.serial = online[0]
-    if args.serial not in online:
-        parser.error("boot an Android AVD and select it with --serial if more than one is running")
-
-    if not run("lsof", "-nP", "-iTCP:1234", "-sTCP:LISTEN", check=False).stdout:
-        parser.error("start the Garmin simulator with just garmin-simulator")
-    with socket.socket() as probe:
-        probe.settimeout(0.3)
-        if probe.connect_ex(("127.0.0.1", 8787)) == 0:
-            parser.error("stop the local Voicenotes receiver on port 8787 before running the test")
+    default_android = (Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk" if WINDOWS
+                       else Path.home() / "Library/Android/sdk")
+    android = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or default_android)
+    adb = android / ("platform-tools/adb.exe" if WINDOWS else "platform-tools/adb")
+    emulator = android / ("emulator/emulator.exe" if WINDOWS else "emulator/emulator")
+    if listening(8787):
+        parser.error("stop the local Voicenotes receiver on port 8787 before running the test")
+    if WINDOWS:
+        bash = Path(os.environ.get("VOICENOTES_BASH")
+                    or Path(os.environ["ProgramFiles"]) / "Git/bin/bash.exe")
+        openssl = shutil.which("openssl") or bash.parent.parent / "usr/bin/openssl.exe"
+        sdk_command = ("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                       "-File", "build.ps1", "-PrintSdk")
+    else:
+        bash, openssl = "bash", "openssl"
+        sdk_command = ("bash", "build.sh", "--sdk")
+    sdk = Path(run(*sdk_command).stdout.decode().strip())
+    serial = select_emulator(adb, emulator, args.serial, args.avd)
+    if not listening(1234):
+        subprocess.run(["just", "garmin-simulator"], cwd=ROOT, check=True, timeout=30)
+        wait_for("the Garmin simulator on port 1234", lambda: listening(1234))
 
     output = ROOT / ".tools/simulator-tests" / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
     output.mkdir(parents=True)
     print(f"Test artifacts: {output}", flush=True)
-    sdk = Path(run("bash", "build.sh", "--sdk").stdout.decode().strip())
-    suite = Suite(adb, args.serial, sdk, output)
-    existing_forward = f"{args.serial} tcp:7381 tcp:7381"
+    suite = Suite(adb, serial, sdk, output, openssl)
+    existing_forward = f"{serial} tcp:7381 tcp:7381"
     forwards = suite.phone("forward", "--list").stdout.decode().splitlines()
     replace_forward = existing_forward in forwards
     with contextlib.ExitStack() as stack:
@@ -369,9 +446,12 @@ def main():
         stack.callback(suite.phone, "forward", "--remove", f"tcp:{port}", check=False)
         tether = stack.enter_context(Tether(port))
         try:
+            print("Building the Garmin watch test app.", flush=True)
             suite.build_watch()
-            build_env = dict(os.environ, VOICENOTES_ANDROID_OUTPUT_DIR=str(ROOT / "bin/android"))
-            built = run("bash", companion_build, "--simulator-test", env=build_env)
+            print("Building the Android test app.", flush=True)
+            build_env = dict(os.environ, ANDROID_HOME=str(android),
+                             VOICENOTES_ANDROID_OUTPUT_DIR=str(ROOT / "bin/android"))
+            built = run(bash, companion_build.as_posix(), "--simulator-test", env=build_env, timeout=600)
             (output / "android-build.log").write_bytes(built.stdout + built.stderr)
             suite.start_phone()
             stack.callback(suite.phone, "shell", "am", "force-stop", PACKAGE, check=False)

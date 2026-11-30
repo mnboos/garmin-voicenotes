@@ -14,4 +14,4 @@ fenix847mm.resourcePath = \$(base.resourcePath);$PWD/launcher-icons/65;$PWD/reso
 base.excludeAnnotations = companion;simulatorFixture;simulatorTest
 JUNGLE
 "$sdk/bin/monkeyc" -f "$out/tests.jungle" \
-    -t -d fenix847mm -y "${DEVELOPER_KEY:-private/developer_key.der}" -o "$out/Regression.prg"
+    --typecheck 3 -t -d fenix847mm -y "${DEVELOPER_KEY:-private/developer_key.der}" -o "$out/Regression.prg"

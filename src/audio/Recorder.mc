@@ -1,4 +1,3 @@
-import Toybox.Application;
 import Toybox.Attention;
 import Toybox.Audio;
 import Toybox.Lang;
@@ -10,27 +9,27 @@ class Recorder {
     const FEEDBACK_SETTLE_MS = 350;
     const REDRAW_MS = 100;
     var store as Notes;
-    var note as Lang.Dictionary? = null;
-    var active = false;
+    var note as Note? = null;
+    var active as Lang.Boolean = false;
     var startTimer as Timer.Timer? = null;
     var redrawTimer as Timer.Timer? = null;
-    var awaitingDecision = false;
-    var closing = false;
-    var lastEndFeedback = null;
-    var partial = false;
-    var finishing = false;
-    var started = 0;
+    var awaitingDecision as Lang.Boolean = false;
+    var closing as Lang.Boolean = false;
+    var lastEndFeedback as Lang.Number? = null;
+    var partial as Lang.Boolean = false;
+    var finishing as Lang.Boolean = false;
+    var started as Lang.Number = 0;
     var stoppedMs as Lang.Number? = null;
-    var lastData = 0;
-    var message = "Ready to record";
-    var limit = 0; // 0 = no limit
-    var warnAt = -1; // -1 = none
-    var warned = false;
+    var lastData as Lang.Number = 0;
+    var message as Lang.String = "Ready to record";
+    var limit as Lang.Number = 0; // 0 = no limit
+    var warnAt as Lang.Number = -1; // -1 = none
+    var warned as Lang.Boolean = false;
     function initialize(notes as Notes) {
         store = notes;
         for (var i = 0; i < store.items.size(); i++) {
             var draft = store.items[i];
-            if ("draft".equals(draft.get("state"))) {
+            if (draft.isState(NOTE_DRAFT)) {
                 note = draft;
                 awaitingDecision = true;
                 message = "Keep this recording?";
@@ -38,12 +37,12 @@ class Recorder {
             }
         }
     }
-    function start() {
+    function start() as Void {
         if (active || startTimer != null || awaitingDecision) {
             return;
         }
         var delay = 0;
-        if (feedback("vibrateOnRecord", "soundOnStart", 1800)) {
+        if (feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, 1800)) {
             delay = FEEDBACK_SETTLE_MS;
         } else if (lastEndFeedback != null) {
             delay = FEEDBACK_SETTLE_MS - (System.getTimer() - lastEndFeedback);
@@ -89,8 +88,7 @@ class Recorder {
                 :windowSize => 4096,
                 :windowFilledBehavior => Audio.Capture.WINDOW_FILLED_CONTINUE
             });
-            var state =
-                Application.Properties.getValue("autoSave") == false ? "draft" : "recording";
+            var state = !Settings.readToggle(SETTING_AUTO_SAVE) ? NOTE_DRAFT : NOTE_RECORDING;
             note = store.create(format, ext, state);
             readLimit();
             started = System.getTimer();
@@ -101,6 +99,7 @@ class Recorder {
             Audio.Capture.start();
             startRedraw();
         } catch (e) {
+            Log.warn("Start recording", e);
             active = false;
             finishing = false;
             message = "Cannot record / storage full";
@@ -108,11 +107,11 @@ class Recorder {
         }
         WatchUi.requestUpdate();
     }
-    function shutdown() {
+    function shutdown() as Void {
         closing = true;
         stop();
     }
-    function stop() {
+    function stop() as Void {
         if (startTimer != null) {
             startTimer.stop();
             startTimer = null;
@@ -120,24 +119,27 @@ class Recorder {
             WatchUi.requestUpdate();
             return;
         }
-        if (!active || finishing) {
+        var current = note;
+        if (!active || finishing || current == null) {
             return;
         }
         finishing = true;
         var elapsed = System.getTimer() - started;
         stoppedMs = elapsed;
-        note["seconds"] = elapsed / 1000;
+        current.seconds = elapsed / 1000;
         stopRedraw();
         message = "Stopping...";
         WatchUi.requestUpdate();
         try {
             Audio.Capture.stop();
         } catch (e) {
+            Log.warn("Stop recording", e);
             onError(Audio.Capture.CAPTURE_ERR_INTERNAL);
         }
     }
-    function tick() {
-        if (!active) {
+    function tick() as Void {
+        var current = note;
+        if (!active || current == null) {
             return;
         }
         if (finishing) {
@@ -146,8 +148,8 @@ class Recorder {
             }
             return;
         }
-        note["seconds"] = (System.getTimer() - started) / 1000;
-        if (!warned && warnAt >= 0 && note["seconds"] >= warnAt) {
+        current.seconds = (System.getTimer() - started) / 1000;
+        if (!warned && warnAt >= 0 && current.seconds >= warnAt) {
             warned = true;
             pulse([
                 new Attention.VibeProfile(100, 150),
@@ -156,9 +158,9 @@ class Recorder {
             ]);
         }
         if (limit > 0 && warned) {
-            message = "Ends in " + (limit - note["seconds"]) + " s";
+            message = "Ends in " + (limit - current.seconds) + " s";
         }
-        if (limit > 0 && note["seconds"] >= limit) {
+        if (limit > 0 && current.seconds >= limit) {
             stop();
             return;
         }
@@ -175,6 +177,7 @@ class Recorder {
         try {
             store.append(note, data);
         } catch (e) {
+            Log.warn("Save recording chunk", e);
             partial = true;
             stop();
         }
@@ -194,124 +197,143 @@ class Recorder {
             WatchUi.requestUpdate();
         }
     }
-    function finishCapture() {
+    function finishCapture() as Void {
+        var current = note;
+        if (current == null) {
+            active = false;
+            finishing = false;
+            return;
+        }
         if (!finishing) {
-            note["seconds"] = (System.getTimer() - started) / 1000;
+            current.seconds = (System.getTimer() - started) / 1000;
         }
         stopRedraw();
         active = false;
         finishing = false;
         message =
-            note["bytes"] == 0
+            current.bytes == 0
                 ? "No audio received"
                 : partial
                   ? "Partial note saved"
                   : "Saved on watch";
-        if ("draft".equals(note["state"])) {
+        if (current.isState(NOTE_DRAFT)) {
             awaitingDecision = true;
             message = "Keep this recording?";
-            if (note["bytes"] == 0) {
+            if (current.bytes == 0) {
                 resolveDraft(false);
             }
         } else {
-            note["state"] = partial || note["bytes"] == 0 ? "interrupted" : "saved";
+            current.state = partial || current.bytes == 0 ? NOTE_INTERRUPTED : NOTE_SAVED;
         }
         persistStatus();
-        if (!closing && feedback("vibrateOnStop", "soundOnStop", 1000)) {
+        if (!closing && feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, 1000)) {
             lastEndFeedback = System.getTimer();
         }
         WatchUi.requestUpdate();
     }
-    function resolveDraft(keep) {
-        if (!awaitingDecision) {
+    function resolveDraft(keep as Lang.Boolean) as Void {
+        var current = note;
+        if (!awaitingDecision || current == null) {
             return;
         }
         try {
-            if (keep && note["bytes"] > 0) {
-                note["state"] = partial ? "interrupted" : "saved";
+            if (keep && current.bytes > 0) {
+                current.state = partial ? NOTE_INTERRUPTED : NOTE_SAVED;
                 store.save();
                 message = partial ? "Partial note saved" : "Saved on watch";
             } else {
-                store.remove(note);
-                message = note["bytes"] == 0 ? "No audio received" : "Deleted";
+                store.remove(current);
+                message = current.bytes == 0 ? "No audio received" : "Deleted";
             }
             awaitingDecision = false;
             note = null;
         } catch (e) {
-            note["state"] = "draft";
+            Log.warn("Resolve recording draft", e);
+            current.state = NOTE_DRAFT;
             message = keep ? "Save failed. Try again." : "Delete failed. Try again.";
         }
         WatchUi.requestUpdate();
     }
     // Elapsed recording time in milliseconds, frozen once stopping begins.
     function elapsedMs() as Lang.Number {
-        return stoppedMs != null ? stoppedMs : System.getTimer() - started;
+        var frozen = stoppedMs;
+        return frozen != null ? frozen : System.getTimer() - started;
     }
     // Redraw faster than the app tick so the elapsed time shows tenths of a second.
     function startRedraw() as Void {
         stopRedraw();
-        redrawTimer = new Timer.Timer();
-        redrawTimer.start(method(:redraw), REDRAW_MS, true);
+        var timer = new Timer.Timer();
+        timer.start(method(:redraw), REDRAW_MS, true);
+        redrawTimer = timer;
     }
     function stopRedraw() as Void {
-        if (redrawTimer != null) {
-            redrawTimer.stop();
+        var timer = redrawTimer;
+        if (timer != null) {
+            timer.stop();
             redrawTimer = null;
         }
     }
     function redraw() as Void {
         WatchUi.requestUpdate();
     }
-    function readLimit() {
-        var value = Application.Properties.getValue("maxSeconds");
-        limit = value instanceof Lang.Number && value > 0 ? value : 0;
+    function readLimit() as Void {
+        limit = Settings.maxSeconds();
         warned = false;
         warnAt = -1;
-        if (limit > 0 && Application.Properties.getValue("warnBeforeEnd") != false) {
+        if (limit > 0 && Settings.readToggle(SETTING_WARN_BEFORE_END)) {
             var lead = limit / 3 < 10 ? limit / 3 : 10;
             if (lead > 0) {
                 warnAt = limit - lead;
             }
         }
     }
-    function feedback(vibrationKey, soundKey, pitch) as Lang.Boolean {
+    function feedback(
+        vibrationKey as ToggleSetting,
+        soundKey as ToggleSetting,
+        pitch as Lang.Number
+    ) as Lang.Boolean {
         var played = false;
-        if (Attention has :vibrate && Application.Properties.getValue(vibrationKey) == true) {
+        if (Attention has :vibrate && Settings.readToggle(vibrationKey)) {
             pulse([new Attention.VibeProfile(60, 200)]);
             played = true;
         }
         if (
             Attention has :playTone &&
             Attention has :ToneProfile &&
-            Application.Properties.getValue(soundKey) == true
+            Settings.readToggle(soundKey)
         ) {
             try {
                 Attention.playTone({ :toneProfile => [new Attention.ToneProfile(pitch, 150)] });
                 played = true;
-            } catch (e) {}
+            } catch (e) {
+                Log.warn("Play recording tone", e);
+            }
         }
         return played;
     }
-    function pulse(profile as Lang.Array<Attention.VibeProfile>) {
+    function pulse(profile as Lang.Array<Attention.VibeProfile>) as Void {
         if (Attention has :vibrate) {
             try {
                 Attention.vibrate(profile);
-            } catch (e) {}
+            } catch (e) {
+                Log.warn("Vibrate watch", e);
+            }
         }
     }
-    function persistStatus() {
+    function persistStatus() as Void {
         try {
             store.save();
         } catch (e) {
+            Log.warn("Save recording status", e);
             message = "Audio kept; status save failed";
         }
     }
-    function markInterrupted() {
-        if (note != null && "draft".equals(note["state"])) {
+    function markInterrupted() as Void {
+        if (note != null && note.isState(NOTE_DRAFT)) {
             awaitingDecision = true;
             resolveDraft(false);
         } else if (note != null) {
-            note["state"] = "interrupted";
+            note.state = NOTE_INTERRUPTED;
             persistStatus();
         }
     }

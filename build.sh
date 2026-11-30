@@ -153,9 +153,9 @@ if [ -n "$SIMULATOR" ]; then
 fi
 if [ -n "$PACKAGE" ]; then
     ARTIFACT="$HERE/bin/$ARTIFACT_NAME.iq"
-    "$SDK/bin/monkeyc" -f "$JUNGLE" -o "$ARTIFACT" -y "$KEY" -w -r -e
+    "$SDK/bin/monkeyc" -f "$JUNGLE" -o "$ARTIFACT" -y "$KEY" --typecheck 3 -w -r -e
 else
-    "$SDK/bin/monkeyc" -f "$JUNGLE" -o "$ARTIFACT" -y "$KEY" -w -r -d "$DEVICE"
+    "$SDK/bin/monkeyc" -f "$JUNGLE" -o "$ARTIFACT" -y "$KEY" --typecheck 3 -w -r -d "$DEVICE"
 fi
 printf '%s\n' "$ARTIFACT"
 if [ -n "$RUN" ]; then "$SDK/bin/monkeydo" "$ARTIFACT" "$DEVICE"; fi
