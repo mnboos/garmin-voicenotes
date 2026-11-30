@@ -4,7 +4,8 @@ import Toybox.Lang;
 import Toybox.System;
 
 (:background)
-typedef StoredSyncState as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>;
+typedef StoredSyncState as
+    Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>;
 
 (:background)
 class SyncTarget {
@@ -24,7 +25,12 @@ class SyncProgress {
     var manual as Lang.Boolean;
     var revision as Lang.Number;
 
-    function initialize(url as Lang.String, cursor as Lang.Number, manual as Lang.Boolean, revision as Lang.Number) {
+    function initialize(
+        url as Lang.String,
+        cursor as Lang.Number,
+        manual as Lang.Boolean,
+        revision as Lang.Number
+    ) {
         self.url = url;
         self.cursor = cursor;
         self.manual = manual;
@@ -106,7 +112,7 @@ module SyncTargets {
     }
 
     function hasPending(items as Lang.Array<Note>) as Lang.Boolean {
-        var auto = (true).equals(Application.Properties.getValue("autoUpload"));
+        var auto = true.equals(Application.Properties.getValue("autoUpload"));
         for (var slot = 0; slot < COUNT; slot++) {
             var target = get(slot);
             if (target == null) {
@@ -114,11 +120,7 @@ module SyncTargets {
             }
             for (var i = 0; i < items.size(); i++) {
                 var note = items[i];
-                if (
-                    note.bytes <= 0 ||
-                    note.state == NOTE_DELETING ||
-                    note.state == NOTE_DRAFT
-                ) {
+                if (note.bytes <= 0 || note.state == NOTE_DELETING || note.state == NOTE_DRAFT) {
                     continue;
                 }
                 var entry = progress(note, read(note), slot, target.url);
@@ -139,8 +141,12 @@ module SyncTargets {
         var cursor = entry[1];
         var manual = entry[2];
         var revision = entry[3];
-        if (url instanceof Lang.String && cursor instanceof Lang.Number &&
-            manual instanceof Lang.Boolean && revision instanceof Lang.Number) {
+        if (
+            url instanceof Lang.String &&
+            cursor instanceof Lang.Number &&
+            manual instanceof Lang.Boolean &&
+            revision instanceof Lang.Number
+        ) {
             return new SyncProgress(url, cursor, manual, revision);
         }
         return null;
@@ -159,7 +165,7 @@ module SyncTargets {
         if (entry == null && slot == 0 && url.equals(Application.Storage.getValue(LEGACY_URL))) {
             if (
                 note.uploaded == true ||
-                (true).equals(Application.Storage.getValue(legacySentKey(note)))
+                true.equals(Application.Storage.getValue(legacySentKey(note)))
             ) {
                 return new SyncProgress(url, COMPLETE, false, 0);
             }
@@ -192,7 +198,7 @@ class SyncTransfer {
     var manual as Lang.Boolean;
     var revision as Lang.Number;
     var deadline as Lang.Number?;
-    var finished as Method(error as Lang.String?) as Void;
+    var finished as (Method(error as Lang.String?) as Void);
 
     function initialize(
         selected as Note,
@@ -200,7 +206,7 @@ class SyncTransfer {
         settings as SyncTarget,
         progress as SyncProgress,
         stopAt as Lang.Number?,
-        callback as Method(error as Lang.String?) as Void
+        callback as (Method(error as Lang.String?) as Void)
     ) {
         note = selected;
         slot = destination;
@@ -214,7 +220,11 @@ class SyncTransfer {
 
     function targetStillConfigured() as Lang.Boolean {
         var settings = SyncTargets.get(slot);
-        return settings != null && target.url.equals(settings.url) && target.token.equals(settings.token);
+        return (
+            settings != null &&
+            target.url.equals(settings.url) &&
+            target.token.equals(settings.token)
+        );
     }
 
     function send() as Void {
@@ -222,7 +232,7 @@ class SyncTransfer {
             finished.invoke(null);
             return;
         }
-        if (!manual && !(true).equals(Application.Properties.getValue("autoUpload"))) {
+        if (!manual && !true.equals(Application.Properties.getValue("autoUpload"))) {
             finished.invoke("Automatic sync is off");
             return;
         }
@@ -296,7 +306,11 @@ class SyncTransfer {
             }
             var state = SyncTargets.read(note);
             var progress = SyncTargets.progress(note, state, slot, target.url);
-            if (progress.cursor != cursor || progress.manual != manual || progress.revision != revision) {
+            if (
+                progress.cursor != cursor ||
+                progress.manual != manual ||
+                progress.revision != revision
+            ) {
                 return "Sync queue changed";
             }
             var ok = code == 200 ? ReceiverResponse.parseAcknowledgement(data) : null;
@@ -307,11 +321,13 @@ class SyncTransfer {
             if (ok == true) {
                 var complete = cursor == note.chunks;
                 cursor = complete ? SyncTargets.COMPLETE : cursor + 1;
-                state[slot] = new SyncProgress(target.url, cursor, !complete && manual, revision).toArray();
+                state[slot] = (
+                    new SyncProgress(target.url, cursor, !complete && manual, revision)
+                ).toArray();
                 SyncTargets.save(note, state);
             } else {
                 if (code == 409) {
-                    state[slot] = new SyncProgress(target.url, 0, manual, revision).toArray();
+                    state[slot] = (new SyncProgress(target.url, 0, manual, revision)).toArray();
                     SyncTargets.save(note, state);
                 }
                 error = "Sync error " + code;

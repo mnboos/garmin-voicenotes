@@ -9,7 +9,11 @@ class PhoneKeys {
     var encryptionKey as Lang.ByteArray;
     var authenticationKey as Lang.ByteArray;
 
-    function initialize(id as Lang.String, encryptionKey as Lang.ByteArray, authenticationKey as Lang.ByteArray) {
+    function initialize(
+        id as Lang.String,
+        encryptionKey as Lang.ByteArray,
+        authenticationKey as Lang.ByteArray
+    ) {
         self.id = id;
         self.encryptionKey = encryptionKey;
         self.authenticationKey = authenticationKey;
@@ -55,9 +59,13 @@ module PhoneCrypto {
             var id = stored[0];
             var encryption = stored[1];
             var authentication = stored[2];
-            if (id instanceof Lang.String && encryption instanceof Lang.ByteArray &&
-                authentication instanceof Lang.ByteArray && encryption.size() == SYMMETRIC_KEY_BYTES &&
-                authentication.size() == SYMMETRIC_KEY_BYTES) {
+            if (
+                id instanceof Lang.String &&
+                encryption instanceof Lang.ByteArray &&
+                authentication instanceof Lang.ByteArray &&
+                encryption.size() == SYMMETRIC_KEY_BYTES &&
+                authentication.size() == SYMMETRIC_KEY_BYTES
+            ) {
                 return new PhoneKeys(id, encryption, authentication);
             }
         }
@@ -165,14 +173,17 @@ module PhoneCrypto {
     }
 
     // Only the paired phone may mark a note as delivered.
-    function savedBy(keys as PhoneKeys, id as Lang.String?, bytes as Lang.Number?, mac as Lang.String?) as Lang.Boolean {
+    function savedBy(
+        keys as PhoneKeys,
+        id as Lang.String?,
+        bytes as Lang.Number?,
+        mac as Lang.String?
+    ) as Lang.Boolean {
         var received = fromBase64(mac);
         if (received == null || id == null || bytes == null) {
             return false;
         }
-        var expected = hmac(keys.authenticationKey, [
-            text("saved\n" + id + "\n" + bytes + "\n")
-        ]);
+        var expected = hmac(keys.authenticationKey, [text("saved\n" + id + "\n" + bytes + "\n")]);
         return received.equals(expected);
     }
 }

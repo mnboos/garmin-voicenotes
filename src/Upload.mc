@@ -26,7 +26,7 @@ class Upload {
         if (busy || !online) {
             return;
         }
-        var auto = (true).equals(Application.Properties.getValue("autoUpload"));
+        var auto = true.equals(Application.Properties.getValue("autoUpload"));
         var now = System.getTimer();
         for (var slot = 0; slot < SyncTargets.COUNT; slot++) {
             if (now < retryAt[slot]) {
@@ -62,11 +62,7 @@ class Upload {
     }
 
     function resync(note as Note) as Void {
-        if (
-            note.bytes <= 0 ||
-            note.state == NOTE_DELETING ||
-            note.state == NOTE_DRAFT
-        ) {
+        if (note.bytes <= 0 || note.state == NOTE_DELETING || note.state == NOTE_DRAFT) {
             message = "No audio to sync";
             return;
         }
@@ -78,7 +74,9 @@ class Upload {
                 continue;
             }
             var previous = SyncTargets.readProgress(state, slot);
-            state[slot] = new SyncProgress(target.url, 0, true, previous == null ? 1 : previous.revision + 1).toArray();
+            state[slot] = (
+                new SyncProgress(target.url, 0, true, previous == null ? 1 : previous.revision + 1)
+            ).toArray();
             count++;
         }
         if (count == 0) {
@@ -91,17 +89,13 @@ class Upload {
     }
 
     function status(note as Note) as Lang.String {
-        if (
-            note.bytes <= 0 ||
-            note.state == NOTE_DELETING ||
-            note.state == NOTE_DRAFT
-        ) {
+        if (note.bytes <= 0 || note.state == NOTE_DELETING || note.state == NOTE_DRAFT) {
             return "No audio";
         }
         var state = SyncTargets.read(note);
         var total = 0;
         var synced = 0;
-        var queued = (true).equals(Application.Properties.getValue("autoUpload"));
+        var queued = true.equals(Application.Properties.getValue("autoUpload"));
         for (var slot = 0; slot < SyncTargets.COUNT; slot++) {
             var target = SyncTargets.get(slot);
             if (target == null) {

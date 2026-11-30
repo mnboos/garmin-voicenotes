@@ -29,7 +29,11 @@ class Notes {
     function save() as Void {
         NoteStorage.save(items);
     }
-    function create(format as Audio.AudioFormat, extension as Lang.String, state as NoteState) as Note {
+    function create(
+        format as Audio.AudioFormat,
+        extension as Lang.String,
+        state as NoteState
+    ) as Note {
         if (items.size() >= 40) {
             throw new Lang.InvalidValueException("Storage full");
         }
@@ -52,7 +56,13 @@ class Notes {
         if (container == null || codec == null || frequency == null || channels == null) {
             throw new Lang.InvalidValueException("Invalid note audio format");
         }
-        var note = new Note(id, Time.now().value(), state, extension, new NoteFormat(container, codec, frequency, channels));
+        var note = new Note(
+            id,
+            Time.now().value(),
+            state,
+            extension,
+            new NoteFormat(container, codec, frequency, channels)
+        );
         items.add(note);
         try {
             save();
@@ -80,10 +90,14 @@ class Notes {
     function format(note as Note) as Audio.AudioFormat {
         var f = note.format;
         if (
-            f.container < Audio.CONTAINER_WAV || f.container > Audio.CONTAINER_OGG ||
-            f.codec < Audio.CODEC_LPCM || f.codec > Audio.CODEC_OPUS ||
-            f.frequency < Audio.FREQ_8_KHZ || f.frequency > Audio.FREQ_44_1_KHZ ||
-            f.channels < Audio.CHANNEL_MONO || f.channels > Audio.CHANNEL_STEREO
+            f.container < Audio.CONTAINER_WAV ||
+            f.container > Audio.CONTAINER_OGG ||
+            f.codec < Audio.CODEC_LPCM ||
+            f.codec > Audio.CODEC_OPUS ||
+            f.frequency < Audio.FREQ_8_KHZ ||
+            f.frequency > Audio.FREQ_44_1_KHZ ||
+            f.channels < Audio.CHANNEL_MONO ||
+            f.channels > Audio.CHANNEL_STEREO
         ) {
             throw new Lang.InvalidValueException("Invalid note audio format");
         }

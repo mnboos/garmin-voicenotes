@@ -8,7 +8,12 @@ class NoteFormat {
     var frequency as Lang.Number;
     var channels as Lang.Number;
 
-    function initialize(container as Lang.Number, codec as Lang.Number, frequency as Lang.Number, channels as Lang.Number) {
+    function initialize(
+        container as Lang.Number,
+        codec as Lang.Number,
+        frequency as Lang.Number,
+        channels as Lang.Number
+    ) {
         self.container = container;
         self.codec = codec;
         self.frequency = frequency;
@@ -86,7 +91,7 @@ module NoteStorage {
     }
 
     function hasPhoneReceipt(id as Lang.String) as Lang.Boolean {
-        return (true).equals(Application.Storage.getValue(phoneReceiptKey(id)));
+        return true.equals(Application.Storage.getValue(phoneReceiptKey(id)));
     }
 
     function savePhoneReceipt(id as Lang.String) as Void {
@@ -149,7 +154,9 @@ module NoteStorage {
         return notes;
     }
 
-    function decode(record as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>) as Note {
+    function decode(
+        record as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>
+    ) as Note {
         var id = record["id"];
         var created = record["created"];
         var state = record["state"];
@@ -159,10 +166,14 @@ module NoteStorage {
         var chunks = record["chunks"];
         var storedFormat = record["format"];
         if (
-            !(id instanceof Lang.String) || !(created instanceof Lang.Number) ||
-            !(state instanceof Lang.String) || !(extension instanceof Lang.String) ||
-            !(seconds instanceof Lang.Number) || !(bytes instanceof Lang.Number) ||
-            !(chunks instanceof Lang.Number) || !(storedFormat instanceof Lang.Array) ||
+            !(id instanceof Lang.String) ||
+            !(created instanceof Lang.Number) ||
+            !(state instanceof Lang.String) ||
+            !(extension instanceof Lang.String) ||
+            !(seconds instanceof Lang.Number) ||
+            !(bytes instanceof Lang.Number) ||
+            !(chunks instanceof Lang.Number) ||
+            !(storedFormat instanceof Lang.Array) ||
             storedFormat.size() != 4
         ) {
             throw new Lang.InvalidValueException("Invalid note fields");
@@ -172,8 +183,10 @@ module NoteStorage {
         var frequency = storedFormat[2];
         var channels = storedFormat[3];
         if (
-            !(container instanceof Lang.Number) || !(codec instanceof Lang.Number) ||
-            !(frequency instanceof Lang.Number) || !(channels instanceof Lang.Number)
+            !(container instanceof Lang.Number) ||
+            !(codec instanceof Lang.Number) ||
+            !(frequency instanceof Lang.Number) ||
+            !(channels instanceof Lang.Number)
         ) {
             throw new Lang.InvalidValueException("Invalid note audio format");
         }
@@ -191,16 +204,17 @@ module NoteStorage {
         var records = [] as Lang.Array<Application.Storage.ValueType>;
         for (var i = 0; i < notes.size(); i++) {
             var note = notes[i];
-            var record = {
-                "id" => note.id,
-                "created" => note.created,
-                "chunks" => note.chunks,
-                "bytes" => note.bytes,
-                "seconds" => note.seconds,
-                "state" => encodeState(note.state),
-                "extension" => note.extension,
-                "format" => note.format.toArray()
-            } as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>;
+            var record =
+                ({
+                    "id" => note.id,
+                    "created" => note.created,
+                    "chunks" => note.chunks,
+                    "bytes" => note.bytes,
+                    "seconds" => note.seconds,
+                    "state" => encodeState(note.state),
+                    "extension" => note.extension,
+                    "format" => note.format.toArray()
+                }) as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>;
             if (note.uploaded) {
                 record["uploaded"] = true;
             }

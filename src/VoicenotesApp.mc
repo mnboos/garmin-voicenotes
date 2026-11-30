@@ -53,7 +53,7 @@ class VoicenotesApp extends Application.AppBase {
         if (self has :saveDemoNote) {
             recorder.message = "START saves sample";
         } else {
-            autoStartPending = (true).equals(Application.Properties.getValue("autoRecord"));
+            autoStartPending = true.equals(Application.Properties.getValue("autoRecord"));
         }
         return [new HomeView(self), new HomeDelegate(self)];
     }
@@ -92,7 +92,10 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:companion)
     function stopPhoneSync() as Void {
-        if (PhoneSync.enabled() && (true).equals(Application.Properties.getValue("backgroundPhoneSync"))) {
+        if (
+            PhoneSync.enabled() &&
+            true.equals(Application.Properties.getValue("backgroundPhoneSync"))
+        ) {
             Background.registerForPhoneAppMessageEvent();
         }
     }
@@ -308,7 +311,7 @@ class VoicenotesApp extends Application.AppBase {
                 "Auto-record",
                 "Start when app opens",
                 "autoRecord",
-                (true).equals(Application.Properties.getValue("autoRecord")),
+                true.equals(Application.Properties.getValue("autoRecord")),
                 null
             )
         );
@@ -325,7 +328,7 @@ class VoicenotesApp extends Application.AppBase {
                 "Warn before end",
                 "Vibrate 10 s before limit",
                 "warnBeforeEnd",
-                !(false).equals(Application.Properties.getValue("warnBeforeEnd")),
+                !false.equals(Application.Properties.getValue("warnBeforeEnd")),
                 null
             )
         );
@@ -343,7 +346,12 @@ class VoicenotesApp extends Application.AppBase {
         WatchUi.pushView(menu, new SettingsDelegate(self), WatchUi.SLIDE_UP);
     }
     (:typecheck(disableBackgroundCheck))
-    function addSettingToggle(menu as WatchUi.Menu2, label as Lang.String, key as Lang.String, enabledByDefault as Lang.Boolean) as Void {
+    function addSettingToggle(
+        menu as WatchUi.Menu2,
+        label as Lang.String,
+        key as Lang.String,
+        enabledByDefault as Lang.Boolean
+    ) as Void {
         var value = Application.Properties.getValue(key);
         menu.addItem(
             new WatchUi.ToggleMenuItem(
@@ -446,11 +454,7 @@ class VoicenotesApp extends Application.AppBase {
     (:typecheck(disableBackgroundCheck))
     function noteStatus(n as Note) as Lang.String {
         var status = upload.status(n);
-        if (
-            status.equals("On watch") &&
-            self has :syncNow &&
-            NoteStorage.hasPhoneReceipt(n.id)
-        ) {
+        if (status.equals("On watch") && self has :syncNow && NoteStorage.hasPhoneReceipt(n.id)) {
             status = "On phone";
         }
         if (n.state == NOTE_INTERRUPTED && n.bytes > 0) {
@@ -491,8 +495,10 @@ class HomeView extends WatchUi.View {
         } else if (hint instanceof Lang.Array && hint.size() == 2) {
             var x = hint[0];
             var y = hint[1];
-            if ((x instanceof Lang.Number || x instanceof Lang.Float) &&
-                (y instanceof Lang.Number || y instanceof Lang.Float)) {
+            if (
+                (x instanceof Lang.Number || x instanceof Lang.Float) &&
+                (y instanceof Lang.Number || y instanceof Lang.Float)
+            ) {
                 startButtonX = x.toFloat();
                 startButtonY = y.toFloat();
             }
@@ -950,7 +956,12 @@ class DeleteDelegate extends WatchUi.Menu2InputDelegate {
     var note as Note;
     var list as WatchUi.Menu2;
     var depth as Lang.Number;
-    function initialize(owner as VoicenotesApp, selected as Note, menu as WatchUi.Menu2, count as Lang.Number) {
+    function initialize(
+        owner as VoicenotesApp,
+        selected as Note,
+        menu as WatchUi.Menu2,
+        count as Lang.Number
+    ) {
         Menu2InputDelegate.initialize();
         app = owner;
         note = selected;

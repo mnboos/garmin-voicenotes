@@ -86,8 +86,9 @@ class Recorder {
                 :windowSize => 4096,
                 :windowFilledBehavior => Audio.Capture.WINDOW_FILLED_CONTINUE
             });
-            var state =
-                (false).equals(Application.Properties.getValue("autoSave")) ? NOTE_DRAFT : NOTE_RECORDING;
+            var state = false.equals(Application.Properties.getValue("autoSave"))
+                ? NOTE_DRAFT
+                : NOTE_RECORDING;
             note = store.create(format, ext, state);
             readLimit();
             started = System.getTimer();
@@ -252,23 +253,27 @@ class Recorder {
         limit = value instanceof Lang.Number && value > 0 ? value : 0;
         warned = false;
         warnAt = -1;
-        if (limit > 0 && !(false).equals(Application.Properties.getValue("warnBeforeEnd"))) {
+        if (limit > 0 && !false.equals(Application.Properties.getValue("warnBeforeEnd"))) {
             var lead = limit / 3 < 10 ? limit / 3 : 10;
             if (lead > 0) {
                 warnAt = limit - lead;
             }
         }
     }
-    function feedback(vibrationKey as Lang.String, soundKey as Lang.String, pitch as Lang.Number) as Lang.Boolean {
+    function feedback(
+        vibrationKey as Lang.String,
+        soundKey as Lang.String,
+        pitch as Lang.Number
+    ) as Lang.Boolean {
         var played = false;
-        if (Attention has :vibrate && (true).equals(Application.Properties.getValue(vibrationKey))) {
+        if (Attention has :vibrate && true.equals(Application.Properties.getValue(vibrationKey))) {
             pulse([new Attention.VibeProfile(60, 200)]);
             played = true;
         }
         if (
             Attention has :playTone &&
             Attention has :ToneProfile &&
-            (true).equals(Application.Properties.getValue(soundKey))
+            true.equals(Application.Properties.getValue(soundKey))
         ) {
             try {
                 Attention.playTone({ :toneProfile => [new Attention.ToneProfile(pitch, 150)] });

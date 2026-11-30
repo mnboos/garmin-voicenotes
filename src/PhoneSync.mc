@@ -4,10 +4,11 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 (:background, :companion)
-typedef PhoneResponse as Lang.Dictionary<Communications.TransmitKeyType, Communications.TransmitType>;
+typedef PhoneResponse as
+    Lang.Dictionary<Communications.TransmitKeyType, Communications.TransmitType>;
 
 (:background, :companion)
-typedef PhoneReplyCallback as Method() as Void;
+typedef PhoneReplyCallback as (Method() as Void);
 
 (:background, :companion)
 enum PhoneOperation {
@@ -42,7 +43,7 @@ module PhoneSync {
 
     // Sync to the Android companion can be turned off in the settings.
     function enabled() as Lang.Boolean {
-        return !(false).equals(Application.Properties.getValue("phoneSync"));
+        return !false.equals(Application.Properties.getValue("phoneSync"));
     }
 
     // Audio leaves the watch only encrypted for a paired phone. Pairing needs the app open, so
@@ -86,8 +87,12 @@ module PhoneSync {
         var version = message["v"];
         var rid = message["rid"];
         var op = message["op"];
-        if (!(version instanceof Lang.Number) || version != 1 ||
-            !(rid instanceof Lang.String) || !(op instanceof Lang.String)) {
+        if (
+            !(version instanceof Lang.Number) ||
+            version != 1 ||
+            !(rid instanceof Lang.String) ||
+            !(op instanceof Lang.String)
+        ) {
             return null;
         }
         var operation = decodeOperation(op);
@@ -123,15 +128,13 @@ module PhoneSync {
                 }
                 return response;
             } else if (request.operation == PHONE_PAIR_START) {
-                return
-                    pairing == null
-                        ? { "op" => "pair-unavailable" }
-                        : { "op" => "pair-commit", "commit" => pairing.start() };
+                return pairing == null
+                    ? { "op" => "pair-unavailable" }
+                    : { "op" => "pair-commit", "commit" => pairing.start() };
             } else if (request.operation == PHONE_PAIR_KEY) {
-                return
-                    pairing == null
-                        ? { "op" => "pair-unavailable" }
-                        : pairing.receive(request.key);
+                return pairing == null
+                    ? { "op" => "pair-unavailable" }
+                    : pairing.receive(request.key);
             } else if (request.operation == PHONE_NEXT) {
                 return offer();
             } else if (request.operation == PHONE_READ) {
@@ -204,7 +207,11 @@ module PhoneSync {
         return { "op" => "locked", "id" => id };
     }
 
-    function block(id as Lang.String?, offset as Lang.Number?, sealed as Lang.Boolean) as PhoneResponse {
+    function block(
+        id as Lang.String?,
+        offset as Lang.Number?,
+        sealed as Lang.Boolean
+    ) as PhoneResponse {
         var keys = PhoneCrypto.keys();
         if (!sealed || keys == null) {
             return locked(id);
@@ -227,7 +234,11 @@ module PhoneSync {
         };
     }
 
-    function confirm(id as Lang.String?, bytes as Lang.Number?, mac as Lang.String?) as PhoneResponse {
+    function confirm(
+        id as Lang.String?,
+        bytes as Lang.Number?,
+        mac as Lang.String?
+    ) as PhoneResponse {
         var keys = PhoneCrypto.keys();
         if (keys == null || !PhoneCrypto.savedBy(keys, id, bytes, mac)) {
             return locked(id);

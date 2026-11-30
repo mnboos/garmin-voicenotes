@@ -24,7 +24,7 @@ class BackgroundUpload extends System.ServiceDelegate {
     function onPhoneAppMessage(message as Communications.PhoneAppMessage) as Void {
         if (
             !PhoneSync.enabled() ||
-            !(true).equals(Application.Properties.getValue("backgroundPhoneSync"))
+            !true.equals(Application.Properties.getValue("backgroundPhoneSync"))
         ) {
             Background.deletePhoneAppMessageEvent();
             exitIfIdle();
@@ -85,7 +85,7 @@ class BackgroundUpload extends System.ServiceDelegate {
 
     function runNext() as Void {
         if (System.getTimer() < deadline) {
-            var auto = (true).equals(Application.Properties.getValue("autoUpload"));
+            var auto = true.equals(Application.Properties.getValue("autoUpload"));
             for (var offset = 0; offset < SyncTargets.COUNT; offset++) {
                 var slot = (nextSlot + offset) % SyncTargets.COUNT;
                 if (skipped[slot]) {
