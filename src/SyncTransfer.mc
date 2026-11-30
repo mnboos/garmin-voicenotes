@@ -8,52 +8,16 @@ typedef StoredSyncState as
     Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>;
 
 (:background)
-class SyncTarget {
-    var url as Lang.String;
-    var token as Lang.String;
-
-    function initialize(url as Lang.String, token as Lang.String) {
-        self.url = url;
-        self.token = token;
-    }
-}
-
-(:background)
-class SyncProgress {
-    var url as Lang.String;
-    var cursor as Lang.Number;
-    var manual as Lang.Boolean;
-    var revision as Lang.Number;
-
-    function initialize(
-        url as Lang.String,
-        cursor as Lang.Number,
-        manual as Lang.Boolean,
-        revision as Lang.Number
-    ) {
-        self.url = url;
-        self.cursor = cursor;
-        self.manual = manual;
-        self.revision = revision;
-    }
-
-    function toArray() as [Lang.String, Lang.Number, Lang.Boolean, Lang.Number] {
-        return [url, cursor, manual, revision];
-    }
-}
-
-(:background)
 module SyncTargets {
     const COUNT = 3;
     const COMPLETE = -1;
     const LEGACY_URL = "sync:legacyUrl";
 
     function get(slot as Lang.Number) as SyncTarget? {
-        var suffix = slot == 0 ? "" : (slot + 1).toString();
-        var url = Application.Properties.getValue("serverUrl" + suffix);
-        var token = Application.Properties.getValue("serverToken" + suffix);
+        var url = Settings.serverUrl(slot);
+        var token = Settings.serverToken(slot);
         if (
-            !(url instanceof Lang.String) ||
+            url == null ||
             url.length() < 9 ||
             !"https://".equals(url.substring(0, 8)) ||
             url.find("?") != null ||
@@ -61,7 +25,7 @@ module SyncTargets {
             url.find("@") != null ||
             url.find(" ") != null ||
             "/".equals(url.substring(8, 9)) ||
-            !(token instanceof Lang.String) ||
+            token == null ||
             token.length() == 0
         ) {
             return null;
@@ -112,7 +76,7 @@ module SyncTargets {
     }
 
     function hasPending(items as Lang.Array<Note>) as Lang.Boolean {
-        var auto = true.equals(Application.Properties.getValue("autoUpload"));
+        var auto = Settings.autoUpload();
         for (var slot = 0; slot < COUNT; slot++) {
             var target = get(slot);
             if (target == null) {
@@ -120,7 +84,7 @@ module SyncTargets {
             }
             for (var i = 0; i < items.size(); i++) {
                 var note = items[i];
-                if (note.bytes <= 0 || note.state == NOTE_DELETING || note.state == NOTE_DRAFT) {
+                if (note.bytes <= 0 || note.isState(NOTE_DELETING) || note.isState(NOTE_DRAFT)) {
                     continue;
                 }
                 var entry = progress(note, read(note), slot, target.url);
@@ -232,7 +196,7 @@ class SyncTransfer {
             finished.invoke(null);
             return;
         }
-        if (!manual && !true.equals(Application.Properties.getValue("autoUpload"))) {
+        if (!manual && !Settings.autoUpload()) {
             finished.invoke("Automatic sync is off");
             return;
         }
@@ -269,7 +233,7 @@ class SyncTransfer {
                 "id" => note.id,
                 "created" => note.created,
                 "seconds" => note.seconds,
-                "state" => NoteStorage.encodeState(note.state),
+                "state" => note.state,
                 "chunks" => note.chunks,
                 "bytes" => note.bytes,
                 "extension" => note.extension,

@@ -9,9 +9,9 @@ class NoteAudio extends Audio.Output.StreamingAudioSource {
     var pending as Lang.ByteArray? = null;
     var owner as VoicenotesApp;
     function initialize(notes as Notes, selected as Note, app as VoicenotesApp) {
+        StreamingAudioSource.initialize({ :format => notes.format(selected), :bufferSize => 8192 });
         note = selected;
         owner = app;
-        StreamingAudioSource.initialize({ :format => notes.format(note), :bufferSize => 8192 });
     }
     function onReadyForData(freeSpace as Lang.Number) as Void {
         while (freeSpace > 0 && index < note.chunks) {

@@ -1,4 +1,3 @@
-import Toybox.Application;
 import Toybox.Lang;
 import Toybox.System;
 import Toybox.WatchUi;
@@ -26,7 +25,7 @@ class Upload {
         if (busy || !online) {
             return;
         }
-        var auto = true.equals(Application.Properties.getValue("autoUpload"));
+        var auto = Settings.autoUpload();
         var now = System.getTimer();
         for (var slot = 0; slot < SyncTargets.COUNT; slot++) {
             if (now < retryAt[slot]) {
@@ -41,9 +40,9 @@ class Upload {
                 var note = store.items[i];
                 if (
                     note.bytes <= 0 ||
-                    note.state == NOTE_DELETING ||
-                    note.state == NOTE_DRAFT ||
-                    note.state == NOTE_RECORDING
+                    note.isState(NOTE_DELETING) ||
+                    note.isState(NOTE_DRAFT) ||
+                    note.isState(NOTE_RECORDING)
                 ) {
                     continue;
                 }
@@ -62,7 +61,7 @@ class Upload {
     }
 
     function resync(note as Note) as Void {
-        if (note.bytes <= 0 || note.state == NOTE_DELETING || note.state == NOTE_DRAFT) {
+        if (note.bytes <= 0 || note.isState(NOTE_DELETING) || note.isState(NOTE_DRAFT)) {
             message = "No audio to sync";
             return;
         }
@@ -89,13 +88,13 @@ class Upload {
     }
 
     function status(note as Note) as Lang.String {
-        if (note.bytes <= 0 || note.state == NOTE_DELETING || note.state == NOTE_DRAFT) {
+        if (note.bytes <= 0 || note.isState(NOTE_DELETING) || note.isState(NOTE_DRAFT)) {
             return "No audio";
         }
         var state = SyncTargets.read(note);
         var total = 0;
         var synced = 0;
-        var queued = true.equals(Application.Properties.getValue("autoUpload"));
+        var queued = Settings.autoUpload();
         for (var slot = 0; slot < SyncTargets.COUNT; slot++) {
             var target = SyncTargets.get(slot);
             if (target == null) {

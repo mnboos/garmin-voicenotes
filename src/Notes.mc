@@ -13,13 +13,13 @@ class Notes {
         items = NoteStorage.load();
         for (var i = items.size() - 1; i >= 0; i--) {
             var item = items[i];
-            if (item.state == NOTE_DELETING) {
+            if (item.isState(NOTE_DELETING)) {
                 finishRemoval(item);
-            } else if (item.state == NOTE_RECORDING || item.state == NOTE_INTERRUPTED) {
+            } else if (item.isState(NOTE_RECORDING) || item.isState(NOTE_INTERRUPTED)) {
                 // Discard the window that never committed to the catalog.
                 NoteStorage.deleteChunk(item.id, item.chunks);
                 item.state = NOTE_INTERRUPTED;
-            } else if (item.state == NOTE_DRAFT) {
+            } else if (item.isState(NOTE_DRAFT)) {
                 // Keep the committed draft available for the user's decision.
                 NoteStorage.deleteChunk(item.id, item.chunks);
             }

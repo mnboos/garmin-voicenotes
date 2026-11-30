@@ -1,7 +1,5 @@
-import Toybox.Application;
 import Toybox.Communications;
 import Toybox.Lang;
-import Toybox.WatchUi;
 
 (:background, :companion)
 typedef PhoneResponse as
@@ -21,29 +19,12 @@ enum PhoneOperation {
 }
 
 (:background, :companion)
-class PhoneRequest {
-    var operation as PhoneOperation;
-    var requestId as Lang.String;
-    var id as Lang.String? = null;
-    var key as Lang.String? = null;
-    var offset as Lang.Number? = null;
-    var sealed as Lang.Boolean = false;
-    var bytes as Lang.Number? = null;
-    var mac as Lang.String? = null;
-
-    function initialize(operation as PhoneOperation, requestId as Lang.String) {
-        self.operation = operation;
-        self.requestId = requestId;
-    }
-}
-
-(:background, :companion)
 module PhoneSync {
     const BLOCK_BYTES = 4096;
 
     // Sync to the Android companion can be turned off in the settings.
     function enabled() as Lang.Boolean {
-        return !false.equals(Application.Properties.getValue("phoneSync"));
+        return Settings.phoneSync();
     }
 
     // Audio leaves the watch only encrypted for a paired phone. Pairing needs the app open, so
@@ -158,9 +139,9 @@ module PhoneSync {
 
     function sendable(note as Note) as Lang.Boolean {
         return (
-            note.state != NOTE_DELETING &&
-            note.state != NOTE_RECORDING &&
-            note.state != NOTE_DRAFT &&
+            !note.isState(NOTE_DELETING) &&
+            !note.isState(NOTE_RECORDING) &&
+            !note.isState(NOTE_DRAFT) &&
             note.bytes > 0
         );
     }
@@ -310,54 +291,5 @@ module PhoneStatus {
             }
         }
         return null;
-    }
-}
-
-(:background, :companion)
-class PhoneReply extends Communications.ConnectionListener {
-    var finished as PhoneReplyCallback?;
-    function initialize(callback as PhoneReplyCallback?) {
-        ConnectionListener.initialize();
-        finished = callback;
-    }
-    function onComplete() as Void {
-        if (finished != null) {
-            finished.invoke();
-        }
-    }
-    function onError() as Void {
-        onComplete();
-    }
-}
-
-// Reports whether the opening message reached the phone.
-(:companion)
-class PhoneHello extends Communications.ConnectionListener {
-    var app as VoicenotesApp;
-    function initialize(owner as VoicenotesApp) {
-        ConnectionListener.initialize();
-        app = owner;
-    }
-    function onComplete() as Void {
-        app.phoneLink(true);
-    }
-    function onError() as Void {
-        app.phoneLink(false);
-    }
-}
-
-// Stores the phone's keys only if the person accepts the code shown with this attempt.
-(:companion)
-class PairingDelegate extends WatchUi.ConfirmationDelegate {
-    var app as VoicenotesApp;
-    var attempt as Lang.Number;
-    function initialize(owner as VoicenotesApp, shown as Lang.Number) {
-        ConfirmationDelegate.initialize();
-        app = owner;
-        attempt = shown;
-    }
-    function onResponse(response as WatchUi.Confirm) as Lang.Boolean {
-        app.pairingAnswered(response == WatchUi.CONFIRM_YES, attempt);
-        return true;
     }
 }

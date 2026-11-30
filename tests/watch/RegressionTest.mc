@@ -75,9 +75,9 @@ function queuedNote(store as Notes) as Note {
 
 function enableTestUpload() as Void {
     Application.Storage.clearValues();
-    Application.Properties.setValue("autoUpload", true);
-    Application.Properties.setValue("serverUrl", "https://receiver.example");
-    Application.Properties.setValue("serverToken", "simulator-test");
+    Settings.setToggle(Settings.AUTO_UPLOAD, true);
+    Application.Properties.setValue(Settings.SERVER_URL, "https://receiver.example");
+    Application.Properties.setValue(Settings.SERVER_TOKEN, "simulator-test");
 }
 
 (:test)

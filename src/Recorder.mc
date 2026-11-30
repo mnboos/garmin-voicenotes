@@ -1,4 +1,3 @@
-import Toybox.Application;
 import Toybox.Attention;
 import Toybox.Audio;
 import Toybox.Lang;
@@ -27,7 +26,7 @@ class Recorder {
         store = notes;
         for (var i = 0; i < store.items.size(); i++) {
             var draft = store.items[i];
-            if (draft.state == NOTE_DRAFT) {
+            if (draft.isState(NOTE_DRAFT)) {
                 note = draft;
                 awaitingDecision = true;
                 message = "Keep this recording?";
@@ -40,7 +39,7 @@ class Recorder {
             return;
         }
         var delay = 0;
-        if (feedback("vibrateOnRecord", "soundOnStart", 1800)) {
+        if (feedback(Settings.VIBRATE_ON_RECORD, Settings.SOUND_ON_START, 1800)) {
             delay = FEEDBACK_SETTLE_MS;
         } else if (lastEndFeedback != null) {
             delay = FEEDBACK_SETTLE_MS - (System.getTimer() - lastEndFeedback);
@@ -86,9 +85,7 @@ class Recorder {
                 :windowSize => 4096,
                 :windowFilledBehavior => Audio.Capture.WINDOW_FILLED_CONTINUE
             });
-            var state = false.equals(Application.Properties.getValue("autoSave"))
-                ? NOTE_DRAFT
-                : NOTE_RECORDING;
+            var state = !Settings.readToggle(Settings.AUTO_SAVE) ? NOTE_DRAFT : NOTE_RECORDING;
             note = store.create(format, ext, state);
             readLimit();
             started = System.getTimer();
@@ -210,7 +207,7 @@ class Recorder {
                 : partial
                   ? "Partial note saved"
                   : "Saved on watch";
-        if (current.state == NOTE_DRAFT) {
+        if (current.isState(NOTE_DRAFT)) {
             awaitingDecision = true;
             message = "Keep this recording?";
             if (current.bytes == 0) {
@@ -220,7 +217,7 @@ class Recorder {
             current.state = partial || current.bytes == 0 ? NOTE_INTERRUPTED : NOTE_SAVED;
         }
         persistStatus();
-        if (!closing && feedback("vibrateOnStop", "soundOnStop", 1000)) {
+        if (!closing && feedback(Settings.VIBRATE_ON_STOP, Settings.SOUND_ON_STOP, 1000)) {
             lastEndFeedback = System.getTimer();
         }
         WatchUi.requestUpdate();
@@ -249,11 +246,10 @@ class Recorder {
         WatchUi.requestUpdate();
     }
     function readLimit() as Void {
-        var value = Application.Properties.getValue("maxSeconds");
-        limit = value instanceof Lang.Number && value > 0 ? value : 0;
+        limit = Settings.maxSeconds();
         warned = false;
         warnAt = -1;
-        if (limit > 0 && !false.equals(Application.Properties.getValue("warnBeforeEnd"))) {
+        if (limit > 0 && Settings.readToggle(Settings.WARN_BEFORE_END)) {
             var lead = limit / 3 < 10 ? limit / 3 : 10;
             if (lead > 0) {
                 warnAt = limit - lead;
@@ -266,14 +262,14 @@ class Recorder {
         pitch as Lang.Number
     ) as Lang.Boolean {
         var played = false;
-        if (Attention has :vibrate && true.equals(Application.Properties.getValue(vibrationKey))) {
+        if (Attention has :vibrate && Settings.readToggle(vibrationKey)) {
             pulse([new Attention.VibeProfile(60, 200)]);
             played = true;
         }
         if (
             Attention has :playTone &&
             Attention has :ToneProfile &&
-            true.equals(Application.Properties.getValue(soundKey))
+            Settings.readToggle(soundKey)
         ) {
             try {
                 Attention.playTone({ :toneProfile => [new Attention.ToneProfile(pitch, 150)] });
@@ -302,7 +298,7 @@ class Recorder {
         }
     }
     function markInterrupted() as Void {
-        if (note != null && note.state == NOTE_DRAFT) {
+        if (note != null && note.isState(NOTE_DRAFT)) {
             awaitingDecision = true;
             resolveDraft(false);
         } else if (note != null) {

@@ -2,36 +2,16 @@ import Toybox.Application;
 import Toybox.Lang;
 
 (:background)
-class NoteFormat {
-    var container as Lang.Number;
-    var codec as Lang.Number;
-    var frequency as Lang.Number;
-    var channels as Lang.Number;
-
-    function initialize(
-        container as Lang.Number,
-        codec as Lang.Number,
-        frequency as Lang.Number,
-        channels as Lang.Number
-    ) {
-        self.container = container;
-        self.codec = codec;
-        self.frequency = frequency;
-        self.channels = channels;
-    }
-
-    function toArray() as [Lang.Number, Lang.Number, Lang.Number, Lang.Number] {
-        return [container, codec, frequency, channels];
-    }
-}
+typedef StoredNoteRecord as
+    Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>;
 
 (:background)
 enum NoteState {
-    NOTE_DRAFT,
-    NOTE_RECORDING,
-    NOTE_SAVED,
-    NOTE_INTERRUPTED,
-    NOTE_DELETING
+    NOTE_DRAFT = "draft",
+    NOTE_RECORDING = "recording",
+    NOTE_SAVED = "saved",
+    NOTE_INTERRUPTED = "interrupted",
+    NOTE_DELETING = "deleting"
 }
 
 (:background)
@@ -58,6 +38,11 @@ class Note {
         self.state = state;
         self.extension = extension;
         self.format = format;
+    }
+
+    function isState(expected as NoteState) as Lang.Boolean {
+        // Storage can return a different string object for the same state.
+        return expected.equals(state);
     }
 }
 
@@ -102,35 +87,14 @@ module NoteStorage {
         Application.Storage.deleteValue(phoneReceiptKey(id));
     }
 
-    // The catalogue and server metadata use the same state strings.
-    function encodeState(state as NoteState) as Lang.String {
-        switch (state) {
-            case NOTE_DRAFT:
-                return "draft";
-            case NOTE_RECORDING:
-                return "recording";
-            case NOTE_SAVED:
-                return "saved";
-            case NOTE_INTERRUPTED:
-                return "interrupted";
-            case NOTE_DELETING:
-                return "deleting";
-        }
-        throw new Lang.InvalidValueException("Invalid note state");
-    }
-
     function decodeState(state as Lang.String) as NoteState {
         switch (state) {
-            case "draft":
-                return NOTE_DRAFT;
-            case "recording":
-                return NOTE_RECORDING;
-            case "saved":
-                return NOTE_SAVED;
-            case "interrupted":
-                return NOTE_INTERRUPTED;
-            case "deleting":
-                return NOTE_DELETING;
+            case NOTE_DRAFT:
+            case NOTE_RECORDING:
+            case NOTE_SAVED:
+            case NOTE_INTERRUPTED:
+            case NOTE_DELETING:
+                return state as NoteState;
         }
         throw new Lang.InvalidValueException("Invalid note state");
     }
@@ -154,29 +118,25 @@ module NoteStorage {
         return notes;
     }
 
-    function decode(
-        record as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>
-    ) as Note {
-        var id = record["id"];
-        var created = record["created"];
-        var state = record["state"];
-        var extension = record["extension"];
-        var seconds = record["seconds"];
-        var bytes = record["bytes"];
-        var chunks = record["chunks"];
-        var storedFormat = record["format"];
-        if (
-            !(id instanceof Lang.String) ||
-            !(created instanceof Lang.Number) ||
-            !(state instanceof Lang.String) ||
-            !(extension instanceof Lang.String) ||
-            !(seconds instanceof Lang.Number) ||
-            !(bytes instanceof Lang.Number) ||
-            !(chunks instanceof Lang.Number) ||
-            !(storedFormat instanceof Lang.Array) ||
-            storedFormat.size() != 4
-        ) {
-            throw new Lang.InvalidValueException("Invalid note fields");
+    function requiredString(record as StoredNoteRecord, key as Lang.String) as Lang.String {
+        var value = record[key];
+        if (value instanceof Lang.String) {
+            return value;
+        }
+        throw new Lang.InvalidValueException("Expected string in note field " + key);
+    }
+
+    function requiredNumber(record as StoredNoteRecord, key as Lang.String) as Lang.Number {
+        var value = record[key];
+        if (value instanceof Lang.Number) {
+            return value;
+        }
+        throw new Lang.InvalidValueException("Expected number in note field " + key);
+    }
+
+    function decodeFormat(storedFormat as Application.Storage.ValueType) as NoteFormat {
+        if (!(storedFormat instanceof Lang.Array) || storedFormat.size() != 4) {
+            throw new Lang.InvalidValueException("Invalid note audio format");
         }
         var container = storedFormat[0];
         var codec = storedFormat[1];
@@ -190,11 +150,20 @@ module NoteStorage {
         ) {
             throw new Lang.InvalidValueException("Invalid note audio format");
         }
-        var format = new NoteFormat(container, codec, frequency, channels);
-        var note = new Note(id, created, decodeState(state), extension, format);
-        note.seconds = seconds;
-        note.bytes = bytes;
-        note.chunks = chunks;
+        return new NoteFormat(container, codec, frequency, channels);
+    }
+
+    function decode(record as StoredNoteRecord) as Note {
+        var note = new Note(
+            requiredString(record, "id"),
+            requiredNumber(record, "created"),
+            decodeState(requiredString(record, "state")),
+            requiredString(record, "extension"),
+            decodeFormat(record["format"])
+        );
+        note.seconds = requiredNumber(record, "seconds");
+        note.bytes = requiredNumber(record, "bytes");
+        note.chunks = requiredNumber(record, "chunks");
         var uploaded = record["uploaded"];
         note.uploaded = uploaded instanceof Lang.Boolean && uploaded;
         return note;
@@ -211,10 +180,10 @@ module NoteStorage {
                     "chunks" => note.chunks,
                     "bytes" => note.bytes,
                     "seconds" => note.seconds,
-                    "state" => encodeState(note.state),
+                    "state" => note.state,
                     "extension" => note.extension,
                     "format" => note.format.toArray()
-                }) as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>;
+                }) as StoredNoteRecord;
             if (note.uploaded) {
                 record["uploaded"] = true;
             }
