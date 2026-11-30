@@ -74,8 +74,11 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
         state as BluetoothLowEnergy.ScanState,
         status as BluetoothLowEnergy.Status
     ) as Void {
-        if (app.directSync == self && state == BluetoothLowEnergy.SCAN_STATE_SCANNING &&
-            status != BluetoothLowEnergy.STATUS_SUCCESS) {
+        if (
+            app.directSync == self &&
+            state == BluetoothLowEnergy.SCAN_STATE_SCANNING &&
+            status != BluetoothLowEnergy.STATUS_SUCCESS
+        ) {
             app.finishDirectSync("Bluetooth scan failed");
         }
     }
@@ -163,7 +166,9 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
         var request = requestCharacteristic;
         var timeout = request == null ? SCAN_TIMEOUT_MS : TIMEOUT_MS;
         if (System.getTimer() - lastActivity > timeout) {
-            app.finishDirectSync(request == null ? "Open Android direct sync" : "Bluetooth sync timed out");
+            app.finishDirectSync(
+                request == null ? "Open Android direct sync" : "Bluetooth sync timed out"
+            );
         } else if (request != null && !busy) {
             try {
                 busy = true;
@@ -188,18 +193,26 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
             return;
         }
         var marker = value[0];
-        if (marker == 0 && value.size() == 1 && incoming.size() == 0) {
+        if (
+            marker == DirectPhoneWire.IDLE &&
+            value.size() == DirectPhoneWire.FRAME_HEADER_BYTES &&
+            incoming.size() == 0
+        ) {
             busy = false;
             return;
         }
-        if ((marker != DirectPhoneWire.MORE && marker != DirectPhoneWire.LAST) ||
-            value.size() < 2 || value.size() > DirectPhoneWire.FRAME_BYTES ||
-            incoming.size() + value.size() - 1 > DirectPhoneWire.MAX_REQUEST_BYTES) {
+        var payloadSize = value.size() - DirectPhoneWire.FRAME_HEADER_BYTES;
+        if (
+            (marker != DirectPhoneWire.MORE && marker != DirectPhoneWire.LAST) ||
+            payloadSize == 0 ||
+            value.size() > DirectPhoneWire.FRAME_BYTES ||
+            incoming.size() + payloadSize > DirectPhoneWire.MAX_REQUEST_BYTES
+        ) {
             app.finishDirectSync("Invalid Bluetooth request");
             return;
         }
         lastActivity = System.getTimer();
-        incoming.addAll(value.slice(1, value.size()));
+        incoming.addAll(value.slice(DirectPhoneWire.FRAME_HEADER_BYTES, value.size()));
         if (marker == DirectPhoneWire.MORE) {
             busy = false;
             poll();
@@ -208,15 +221,15 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
         try {
             var request = DirectPhoneWire.decode(incoming);
             incoming = []b;
-            var reply = PhoneSync.reply(request, app.pairing);
+            var reply = PhoneSync.replyTo(request, app.pairing);
             if (reply == null) {
                 app.finishDirectSync("Invalid Bluetooth request");
                 return;
             }
             outgoing = DirectPhoneWire.encode(reply);
             sent = 0;
-            finished = PHONE_EMPTY.equals(reply["op"]);
-            if (PHONE_PAIR_KEY_REPLY.equals(reply["op"])) {
+            finished = PHONE_EMPTY.equals(reply[PHONE_FIELD_OPERATION]);
+            if (PHONE_PAIR_KEY_REPLY.equals(reply[PHONE_FIELD_OPERATION])) {
                 app.showPairingCode();
             }
             var text = PhoneStatus.text(reply, app.notes.items);
@@ -235,15 +248,17 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
         if (characteristic == null) {
             return;
         }
-        var end = sent + DirectPhoneWire.FRAME_BYTES - 1;
+        var end = sent + DirectPhoneWire.FRAME_BYTES - DirectPhoneWire.FRAME_HEADER_BYTES;
         if (end > outgoing.size()) {
             end = outgoing.size();
         }
-        var frame = [0]b;
+        var frame = new [DirectPhoneWire.FRAME_HEADER_BYTES]b;
         frame[0] = end == outgoing.size() ? DirectPhoneWire.LAST : DirectPhoneWire.MORE;
         frame.addAll(outgoing.slice(sent, end));
         sent = end;
-        characteristic.requestWrite(frame, { :writeType => BluetoothLowEnergy.WRITE_TYPE_WITH_RESPONSE });
+        characteristic.requestWrite(frame, {
+            :writeType => BluetoothLowEnergy.WRITE_TYPE_WITH_RESPONSE
+        });
     }
 
     function onCharacteristicWrite(

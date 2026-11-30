@@ -70,7 +70,14 @@ class VoicenotesApp extends Application.AppBase {
         // Wake the companion before its next poll.
         phoneMessage = "Phone: waiting";
         try {
-            Communications.transmit({ "v" => 1, "op" => PHONE_SYNC }, null, new PhoneHello(self));
+            Communications.transmit(
+                {
+                    PHONE_FIELD_VERSION => PhoneSync.PROTOCOL_VERSION,
+                    PHONE_FIELD_OPERATION => PHONE_SYNC
+                },
+                null,
+                new PhoneHello(self)
+            );
         } catch (e) {
             Log.warn("Notify phone to sync", e);
             phoneMessage = "Phone: link failed";
@@ -124,7 +131,7 @@ class VoicenotesApp extends Application.AppBase {
             var response = PhoneSync.reply(request, pairing);
             if (response != null) {
                 Communications.transmit(response, null, new PhoneReply(null));
-                if (PHONE_PAIR_KEY_REPLY.equals(response["op"])) {
+                if (PHONE_PAIR_KEY_REPLY.equals(response[PHONE_FIELD_OPERATION])) {
                     showPairingCode();
                 }
                 var status = PhoneStatus.text(response, notes.items);
@@ -204,7 +211,14 @@ class VoicenotesApp extends Application.AppBase {
     (:companion, :typecheck(disableBackgroundCheck))
     function syncNow() as Void {
         try {
-            Communications.transmit({ "v" => 1, "op" => PHONE_SYNC }, null, new PhoneReply(null));
+            Communications.transmit(
+                {
+                    PHONE_FIELD_VERSION => PhoneSync.PROTOCOL_VERSION,
+                    PHONE_FIELD_OPERATION => PHONE_SYNC
+                },
+                null,
+                new PhoneReply(null)
+            );
             phoneMessage = "Open Android inbox";
         } catch (e) {
             Log.warn("Send phone sync request", e);
@@ -442,7 +456,9 @@ class VoicenotesApp extends Application.AppBase {
         if (self has :syncNow && phoneSyncActive) {
             menu.addItem(new WatchUi.MenuItem("Sync now", null, MENU_SYNC_NOW, null));
             if (Toybox has :BluetoothLowEnergy) {
-                menu.addItem(new WatchUi.MenuItem("Direct Bluetooth", null, MENU_DIRECT_SYNC, null));
+                menu.addItem(
+                    new WatchUi.MenuItem("Direct Bluetooth", null, MENU_DIRECT_SYNC, null)
+                );
             }
         }
         if (self has :saveDemoNote) {

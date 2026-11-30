@@ -3,48 +3,90 @@ import Toybox.Lang;
 import Toybox.StringUtil;
 
 (:companion)
+enum DirectPhoneFieldTag {
+    DIRECT_TAG_OPERATION = 1,
+    DIRECT_TAG_REQUEST_ID = 2,
+    DIRECT_TAG_NOTE_ID = 3,
+    DIRECT_TAG_REQUEST_KEY = 4,
+    DIRECT_TAG_OFFSET = 5,
+    DIRECT_TAG_SEALED = 6,
+    DIRECT_TAG_BYTES = 7,
+    DIRECT_TAG_REQUEST_MAC = 8,
+    DIRECT_TAG_ENCRYPTED = 9,
+    DIRECT_TAG_PAIR_ID = 10,
+    DIRECT_TAG_REPLY_KEY = 11,
+    DIRECT_TAG_REPLY_MAC = 12,
+    DIRECT_TAG_PAIRING = 13,
+    DIRECT_TAG_COMMITMENT = 14,
+    DIRECT_TAG_PAIRING_PROOF = 15,
+    DIRECT_TAG_EXTENSION = 16,
+    DIRECT_TAG_CREATED = 17,
+    DIRECT_TAG_AUDIO = 18
+}
+
+(:companion)
 module DirectPhoneWire {
     const SERVICE_UUID = "2a116d01-0494-4b8a-a126-412f525ad1bf";
     const REQUEST_UUID = "2a116d02-0494-4b8a-a126-412f525ad1bf";
     const REPLY_UUID = "2a116d03-0494-4b8a-a126-412f525ad1bf";
     const FRAME_BYTES = 20;
+    const FRAME_HEADER_BYTES = 1;
+    const IDLE = 0;
     const MORE = 1;
     const LAST = 2;
     const MAX_REQUEST_BYTES = 512;
 
+    const VERSION_BYTES = 1;
+    const FIELD_HEADER_BYTES = 3;
+    const FIELD_LENGTH_OFFSET = 1;
+    const INT32_BYTES = 4;
+    const BOOLEAN_BYTES = 1;
+    const BOOLEAN_TRUE = 1;
+    const BOOLEAN_FALSE = 0;
+
     // Version byte followed by fields with a one-byte tag and two-byte big-endian length.
-    function decode(data as Lang.ByteArray) as PhoneResponse? {
-        if (data.size() < 1 || data[0] != 1) {
+    function decode(data as Lang.ByteArray) as PhoneRequest? {
+        if (
+            data.size() < VERSION_BYTES ||
+            data.size() > MAX_REQUEST_BYTES ||
+            data[0] != PhoneSync.PROTOCOL_VERSION
+        ) {
             return null;
         }
-        var request = { "v" => 1 } as PhoneResponse;
-        var offset = 1;
-        while (offset + 3 <= data.size()) {
+        var fields =
+            ({ PHONE_FIELD_VERSION => PhoneSync.PROTOCOL_VERSION }) as
+            Lang.Dictionary<PhoneMessageKey, Lang.String or Lang.Number or Lang.Boolean>;
+        var offset = VERSION_BYTES;
+        while (offset + FIELD_HEADER_BYTES <= data.size()) {
             var tag = data[offset];
-            var size = (data[offset + 1] << 8) | data[offset + 2];
-            offset += 3;
-            if (size == 0 || offset + size > data.size()) {
+            var size = data
+                .decodeNumber(Lang.NUMBER_FORMAT_UINT16, {
+                    :offset => offset + FIELD_LENGTH_OFFSET,
+                    :endianness => Lang.ENDIAN_BIG
+                })
+                .toNumber();
+            offset += FIELD_HEADER_BYTES;
+            var key = requestKey(tag);
+            if (key == null || fields.hasKey(key) || size == 0 || offset + size > data.size()) {
                 return null;
             }
-            if (tag == 5 || tag == 7) {
-                var numericKey = tag == 5 ? "offset" : "bytes";
-                if (size != 4 || request.hasKey(numericKey)) {
+            if (key == PHONE_FIELD_OFFSET || key == PHONE_FIELD_BYTES) {
+                if (size != INT32_BYTES) {
                     return null;
                 }
-                var number = data.decodeNumber(Lang.NUMBER_FORMAT_SINT32, {
-                    :offset => offset, :endianness => Lang.ENDIAN_BIG
-                });
-                request[numericKey] = number;
-            } else if (tag == 6) {
-                if (size != 1 || data[offset] > 1 || request.hasKey("sealed")) {
+                var number = data
+                    .decodeNumber(Lang.NUMBER_FORMAT_SINT32, {
+                        :offset => offset,
+                        :endianness => Lang.ENDIAN_BIG
+                    })
+                    .toNumber();
+                fields[key] = number;
+            } else if (key == PHONE_FIELD_SEALED) {
+                if (size != BOOLEAN_BYTES || data[offset] > BOOLEAN_TRUE) {
                     return null;
                 }
-                request["sealed"] = data[offset] == 1;
+                fields[key] = data[offset] == BOOLEAN_TRUE;
             } else {
-                var key = requestKey(tag);
-                if (key == null || request.hasKey(key)) {
-                    return null;
-                }
                 var value = StringUtil.convertEncodedString(data.slice(offset, offset + size), {
                     :fromRepresentation => StringUtil.REPRESENTATION_BYTE_ARRAY,
                     :toRepresentation => StringUtil.REPRESENTATION_STRING_PLAIN_TEXT
@@ -52,47 +94,59 @@ module DirectPhoneWire {
                 if (!(value instanceof Lang.String)) {
                     return null;
                 }
-                request[key] = value;
+                fields[key] = value;
             }
             offset += size;
         }
-        return offset == data.size() ? request : null;
+        return offset == data.size() ? PhoneSync.decodeRequest(fields) : null;
     }
 
-    function requestKey(tag as Lang.Number) as Lang.String? {
+    function requestKey(tag as Lang.Number) as PhoneMessageKey? {
         switch (tag) {
-            case 1: return "op";
-            case 2: return "rid";
-            case 3: return "id";
-            case 4: return "key";
-            case 8: return "mac";
+            case DIRECT_TAG_OPERATION:
+                return PHONE_FIELD_OPERATION;
+            case DIRECT_TAG_REQUEST_ID:
+                return PHONE_FIELD_REQUEST_ID;
+            case DIRECT_TAG_NOTE_ID:
+                return PHONE_FIELD_NOTE_ID;
+            case DIRECT_TAG_REQUEST_KEY:
+                return PHONE_FIELD_KEY;
+            case DIRECT_TAG_OFFSET:
+                return PHONE_FIELD_OFFSET;
+            case DIRECT_TAG_SEALED:
+                return PHONE_FIELD_SEALED;
+            case DIRECT_TAG_BYTES:
+                return PHONE_FIELD_BYTES;
+            case DIRECT_TAG_REQUEST_MAC:
+                return PHONE_FIELD_MAC;
         }
         return null;
     }
 
     function encode(reply as PhoneResponse) as Lang.ByteArray {
-        var result = [1]b;
-        append(result, 1, reply["op"]);
-        append(result, 2, reply["rid"]);
-        append(result, 3, reply["id"]);
-        append(result, 5, reply["offset"]);
-        append(result, 7, reply["bytes"]);
-        append(result, 9, reply["e2e"]);
-        append(result, 10, reply["pair"]);
-        append(result, 11, reply["key"]);
-        append(result, 12, reply["mac"]);
-        append(result, 13, reply["pairing"]);
-        append(result, 14, reply["commit"]);
-        append(result, 15, reply["tag"]);
-        append(result, 16, reply["ext"]);
-        append(result, 17, reply["created"]);
-        append(result, 18, reply["data"]);
+        var result = []b;
+        result.add(PhoneSync.PROTOCOL_VERSION);
+        append(result, DIRECT_TAG_OPERATION, reply[PHONE_FIELD_OPERATION]);
+        append(result, DIRECT_TAG_REQUEST_ID, reply[PHONE_FIELD_REQUEST_ID]);
+        append(result, DIRECT_TAG_NOTE_ID, reply[PHONE_FIELD_NOTE_ID]);
+        append(result, DIRECT_TAG_OFFSET, reply[PHONE_FIELD_OFFSET]);
+        append(result, DIRECT_TAG_BYTES, reply[PHONE_FIELD_BYTES]);
+        append(result, DIRECT_TAG_ENCRYPTED, reply["e2e"]);
+        append(result, DIRECT_TAG_PAIR_ID, reply["pair"]);
+        append(result, DIRECT_TAG_REPLY_KEY, reply[PHONE_FIELD_KEY]);
+        append(result, DIRECT_TAG_REPLY_MAC, reply[PHONE_FIELD_MAC]);
+        append(result, DIRECT_TAG_PAIRING, reply["pairing"]);
+        append(result, DIRECT_TAG_COMMITMENT, reply["commit"]);
+        append(result, DIRECT_TAG_PAIRING_PROOF, reply["tag"]);
+        append(result, DIRECT_TAG_EXTENSION, reply["ext"]);
+        append(result, DIRECT_TAG_CREATED, reply["created"]);
+        append(result, DIRECT_TAG_AUDIO, reply["data"]);
         return result;
     }
 
     function append(
         result as Lang.ByteArray,
-        tag as Lang.Number,
+        tag as DirectPhoneFieldTag,
         value as Communications.TransmitType
     ) as Void {
         var bytes;
@@ -101,19 +155,24 @@ module DirectPhoneWire {
         } else if (value instanceof Lang.ByteArray) {
             bytes = value;
         } else if (value instanceof Lang.Number) {
-            bytes = [0, 0, 0, 0]b;
+            bytes = new [INT32_BYTES]b;
             bytes.encodeNumber(value, Lang.NUMBER_FORMAT_SINT32, {
-                :offset => 0, :endianness => Lang.ENDIAN_BIG
+                :offset => 0,
+                :endianness => Lang.ENDIAN_BIG
             });
         } else if (value instanceof Lang.Boolean) {
-            bytes = [0]b;
-            bytes[0] = value ? 1 : 0;
+            bytes = new [BOOLEAN_BYTES]b;
+            bytes[0] = value ? BOOLEAN_TRUE : BOOLEAN_FALSE;
         } else {
             return;
         }
-        result.add(tag);
-        result.add(bytes.size() >> 8);
-        result.add(bytes.size() & 255);
+        var header = new [FIELD_HEADER_BYTES]b;
+        header[0] = tag.toNumber();
+        header.encodeNumber(bytes.size(), Lang.NUMBER_FORMAT_UINT16, {
+            :offset => FIELD_LENGTH_OFFSET,
+            :endianness => Lang.ENDIAN_BIG
+        });
+        result.addAll(header);
         result.addAll(bytes);
     }
 }

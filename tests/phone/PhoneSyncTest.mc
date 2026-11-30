@@ -19,12 +19,10 @@ function directBluetoothWire(logger as Test.Logger) as Lang.Boolean {
     if (request == null) {
         return false;
     }
-    Test.assert("read".equals(request["op"]) && "r1".equals(request["rid"]));
-    var offset = request["offset"];
-    var sealed = request["sealed"];
-    Test.assert("a1-2".equals(request["id"]));
-    Test.assert(offset instanceof Lang.Number && offset == 258);
-    Test.assert(sealed instanceof Lang.Boolean && sealed);
+    Test.assert(PHONE_READ.equals(request.operation) && "r1".equals(request.requestId));
+    Test.assert("a1-2".equals(request.id));
+    Test.assert(request.offset == 258);
+    Test.assert(request.sealed);
     Test.assert(DirectPhoneWire.decode([1, 5, 0, 4, 0, 0]b) == null);
     var reply = DirectPhoneWire.encode({
         "op" => "block", "rid" => "r1", "id" => "a1-2", "offset" => 258,
