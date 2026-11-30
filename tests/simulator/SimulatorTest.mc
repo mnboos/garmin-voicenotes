@@ -30,7 +30,7 @@ class SimulatorTest {
     }
 
     function tick(store as Notes) as Void {
-        if (id == null || !(true).equals(Application.Storage.getValue("phone:" + id))) { return; }
+        if (id == null || !NoteStorage.hasPhoneReceipt(id)) { return; }
         System.println("VN-E2E receipt " + phase + " " + id);
         if (phase == 3) { System.exit(); }
 

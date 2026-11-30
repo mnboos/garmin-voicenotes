@@ -41,14 +41,14 @@ class Upload {
                 var note = store.items[i];
                 if (
                     note.bytes <= 0 ||
-                    "deleting".equals(note.state) ||
-                    "draft".equals(note.state) ||
-                    "recording".equals(note.state)
+                    note.state == NOTE_DELETING ||
+                    note.state == NOTE_DRAFT ||
+                    note.state == NOTE_RECORDING
                 ) {
                     continue;
                 }
-                var progress = SyncTargets.progress(note, SyncTargets.read(note), slot, target[0]);
-                if (progress.cursor == -1 || (!auto && !progress.manual)) {
+                var progress = SyncTargets.progress(note, SyncTargets.read(note), slot, target.url);
+                if (progress.cursor == SyncTargets.COMPLETE || (!auto && !progress.manual)) {
                     continue;
                 }
                 nextNote[slot] = i + 1;
@@ -64,8 +64,8 @@ class Upload {
     function resync(note as Note) as Void {
         if (
             note.bytes <= 0 ||
-            "deleting".equals(note.state) ||
-            "draft".equals(note.state)
+            note.state == NOTE_DELETING ||
+            note.state == NOTE_DRAFT
         ) {
             message = "No audio to sync";
             return;
@@ -78,14 +78,14 @@ class Upload {
                 continue;
             }
             var previous = SyncTargets.readProgress(state, slot);
-            state[slot] = [target[0], 0, true, previous == null ? 1 : previous.revision + 1];
+            state[slot] = new SyncProgress(target.url, 0, true, previous == null ? 1 : previous.revision + 1).toArray();
             count++;
         }
         if (count == 0) {
             message = "Set a sync target";
             return;
         }
-        Application.Storage.setValue(SyncTargets.key(note), state);
+        SyncTargets.save(note, state);
         retryAt = [0, 0, 0];
         message = "Sync queued";
     }
@@ -93,8 +93,8 @@ class Upload {
     function status(note as Note) as Lang.String {
         if (
             note.bytes <= 0 ||
-            "deleting".equals(note.state) ||
-            "draft".equals(note.state)
+            note.state == NOTE_DELETING ||
+            note.state == NOTE_DRAFT
         ) {
             return "No audio";
         }
@@ -107,9 +107,9 @@ class Upload {
             if (target == null) {
                 continue;
             }
-            var progress = SyncTargets.progress(note, state, slot, target[0]);
+            var progress = SyncTargets.progress(note, state, slot, target.url);
             total++;
-            if (progress.cursor == -1) {
+            if (progress.cursor == SyncTargets.COMPLETE) {
                 synced++;
             }
             queued = queued || progress.manual;

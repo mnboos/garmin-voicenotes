@@ -70,6 +70,7 @@ class VoicenotesApp extends Application.AppBase {
         try {
             Communications.transmit({ "v" => 1, "op" => "sync" }, null, new PhoneHello(self));
         } catch (e) {
+            Log.warn("Notify phone to sync", e);
             phoneMessage = "Phone: link failed";
         }
     }
@@ -125,6 +126,7 @@ class VoicenotesApp extends Application.AppBase {
                 }
             }
         } catch (e) {
+            Log.warn("Handle phone message", e);
             showPhoneStatus("Phone sync failed");
         }
     }
@@ -165,6 +167,7 @@ class VoicenotesApp extends Application.AppBase {
             Communications.transmit({ "v" => 1, "op" => "sync" }, null, new PhoneReply(null));
             phoneMessage = "Open Android inbox";
         } catch (e) {
+            Log.warn("Send phone sync request", e);
             phoneMessage = "Phone unavailable";
         }
     }
@@ -174,6 +177,7 @@ class VoicenotesApp extends Application.AppBase {
             (new DemoFixture()).save(notes);
             phoneMessage = "Sample saved";
         } catch (e) {
+            Log.warn("Save simulator sample", e);
             phoneMessage = "Could not save sample";
         }
     }
@@ -256,6 +260,7 @@ class VoicenotesApp extends Application.AppBase {
             Audio.Output.play(player, null);
             recorder.message = "Playing note";
         } catch (e) {
+            Log.warn("Play recording", e);
             player = null;
             recorder.message = "Playback unavailable";
         }
@@ -406,7 +411,7 @@ class VoicenotesApp extends Application.AppBase {
         var hasNotes = false;
         for (var i = notes.items.size() - 1; i >= 0; i--) {
             var n = notes.items[i];
-            if ("deleting".equals(n.state)) {
+            if (n.state == NOTE_DELETING) {
                 continue;
             }
             hasNotes = true;
@@ -444,11 +449,11 @@ class VoicenotesApp extends Application.AppBase {
         if (
             status.equals("On watch") &&
             self has :syncNow &&
-            (true).equals(Application.Storage.getValue("phone:" + n.id))
+            NoteStorage.hasPhoneReceipt(n.id)
         ) {
             status = "On phone";
         }
-        if (n.state == "interrupted" && n.bytes > 0) {
+        if (n.state == NOTE_INTERRUPTED && n.bytes > 0) {
             return "Partial / " + status;
         }
         return status;
@@ -471,11 +476,27 @@ class VoicenotesApp extends Application.AppBase {
 
 class HomeView extends WatchUi.View {
     var app as VoicenotesApp;
-    var startButton as Lang.Array<Lang.Number>;
+    var startButtonAngle as Lang.Float? = null;
+    var startButtonX as Lang.Float? = null;
+    var startButtonY as Lang.Float? = null;
     function initialize(owner as VoicenotesApp) {
         View.initialize();
         app = owner;
-        startButton = WatchUi.loadResource(Rez.JsonData.StartButton) as Lang.Array<Lang.Number>;
+        var hint = WatchUi.loadResource(Rez.JsonData.StartButton);
+        if (hint instanceof Lang.Array && hint.size() == 1) {
+            var degrees = hint[0];
+            if (degrees instanceof Lang.Number || degrees instanceof Lang.Float) {
+                startButtonAngle = degrees.toFloat();
+            }
+        } else if (hint instanceof Lang.Array && hint.size() == 2) {
+            var x = hint[0];
+            var y = hint[1];
+            if ((x instanceof Lang.Number || x instanceof Lang.Float) &&
+                (y instanceof Lang.Number || y instanceof Lang.Float)) {
+                startButtonX = x.toFloat();
+                startButtonY = y.toFloat();
+            }
+        }
     }
     function onShow() as Void {
         app.autoStart();
@@ -581,14 +602,14 @@ class HomeView extends WatchUi.View {
         var centerX = dc.getWidth() / 2.0;
         var centerY = dc.getHeight() / 2.0;
         var angle;
-        if (startButton.size() == 1) {
-            angle = (startButton[0].toFloat() * Math.PI) / 180.0;
+        if (startButtonAngle != null) {
+            angle = (startButtonAngle * Math.PI) / 180.0;
         } else {
             var buttonX;
             var buttonY;
-            if (startButton.size() == 2) {
-                buttonX = startButton[0];
-                buttonY = startButton[1];
+            if (startButtonX != null && startButtonY != null) {
+                buttonX = startButtonX;
+                buttonY = startButtonY;
             } else {
                 if (!(Rez.Styles.system_loc__hint_button_right_top has :x)) {
                     return;
@@ -917,6 +938,7 @@ class ActionsDelegate extends WatchUi.Menu2InputDelegate {
             try {
                 app.upload.resync(note);
             } catch (e) {
+                Log.warn("Queue recording sync", e);
                 app.upload.message = "Could not queue sync";
             }
         }
@@ -950,6 +972,7 @@ class DeleteDelegate extends WatchUi.Menu2InputDelegate {
                 list.deleteItem(index);
             }
         } catch (e) {
+            Log.warn("Delete recording", e);
             app.recorder.message = "Delete failed";
         }
         for (var i = 0; i < depth; i++) {

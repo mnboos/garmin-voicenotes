@@ -7,6 +7,17 @@ import Toybox.System;
 typedef StoredSyncState as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>;
 
 (:background)
+class SyncTarget {
+    var url as Lang.String;
+    var token as Lang.String;
+
+    function initialize(url as Lang.String, token as Lang.String) {
+        self.url = url;
+        self.token = token;
+    }
+}
+
+(:background)
 class SyncProgress {
     var url as Lang.String;
     var cursor as Lang.Number;
@@ -19,14 +30,19 @@ class SyncProgress {
         self.manual = manual;
         self.revision = revision;
     }
+
+    function toArray() as [Lang.String, Lang.Number, Lang.Boolean, Lang.Number] {
+        return [url, cursor, manual, revision];
+    }
 }
 
 (:background)
 module SyncTargets {
     const COUNT = 3;
+    const COMPLETE = -1;
     const LEGACY_URL = "sync:legacyUrl";
 
-    function get(slot as Lang.Number) as Lang.Array<Lang.String>? {
+    function get(slot as Lang.Number) as SyncTarget? {
         var suffix = slot == 0 ? "" : (slot + 1).toString();
         var url = Application.Properties.getValue("serverUrl" + suffix);
         var token = Application.Properties.getValue("serverToken" + suffix);
@@ -51,18 +67,37 @@ module SyncTargets {
             }
             url = trimmed;
         }
-        return url.length() > 8 ? [url, token] : null;
+        return url.length() > 8 ? new SyncTarget(url, token) : null;
     }
 
     function bindLegacy() as Void {
         if (Application.Storage.getValue(LEGACY_URL) == null) {
             var primary = get(0);
-            Application.Storage.setValue(LEGACY_URL, primary == null ? "" : primary[0]);
+            Application.Storage.setValue(LEGACY_URL, primary == null ? "" : primary.url);
         }
     }
 
     function key(note as Note) as Lang.String {
         return "sync:" + note.id;
+    }
+
+    function legacySentKey(note as Note) as Lang.String {
+        return "sent:" + note.id;
+    }
+
+    function legacyUploadKey(note as Note) as Lang.String {
+        return "upload:" + note.id;
+    }
+
+    function save(note as Note, state as StoredSyncState) as Void {
+        Application.Storage.setValue(key(note), state);
+    }
+
+    function clear(note as Note) as Void {
+        Application.Storage.deleteValue(key(note));
+        Application.Storage.deleteValue(legacySentKey(note));
+        Application.Storage.deleteValue(legacyUploadKey(note));
+        Application.Storage.deleteValue("retry:" + note.id);
     }
 
     function read(note as Note) as StoredSyncState {
@@ -81,13 +116,13 @@ module SyncTargets {
                 var note = items[i];
                 if (
                     note.bytes <= 0 ||
-                    "deleting".equals(note.state) ||
-                    "draft".equals(note.state)
+                    note.state == NOTE_DELETING ||
+                    note.state == NOTE_DRAFT
                 ) {
                     continue;
                 }
-                var entry = progress(note, read(note), slot, target[0]);
-                if (entry.cursor != -1 && (auto || entry.manual)) {
+                var entry = progress(note, read(note), slot, target.url);
+                if (entry.cursor != COMPLETE && (auto || entry.manual)) {
                     return true;
                 }
             }
@@ -124,11 +159,11 @@ module SyncTargets {
         if (entry == null && slot == 0 && url.equals(Application.Storage.getValue(LEGACY_URL))) {
             if (
                 note.uploaded == true ||
-                (true).equals(Application.Storage.getValue("sent:" + note.id))
+                (true).equals(Application.Storage.getValue(legacySentKey(note)))
             ) {
-                return new SyncProgress(url, -1, false, 0);
+                return new SyncProgress(url, COMPLETE, false, 0);
             }
-            var cursor = Application.Storage.getValue("upload:" + note.id);
+            var cursor = Application.Storage.getValue(legacyUploadKey(note));
             if (cursor instanceof Lang.Number && cursor >= 0 && cursor <= note.chunks) {
                 return new SyncProgress(url, cursor, false, 0);
             }
@@ -138,10 +173,21 @@ module SyncTargets {
 }
 
 (:background)
+module ReceiverResponse {
+    function parseAcknowledgement(data as Communications.ContentType?) as Lang.Boolean? {
+        if (!(data instanceof Lang.Dictionary)) {
+            return null;
+        }
+        var ok = data["ok"];
+        return ok instanceof Lang.Boolean ? ok : null;
+    }
+}
+
+(:background)
 class SyncTransfer {
     var note as Note;
     var slot as Lang.Number;
-    var target as Lang.Array<Lang.String>;
+    var target as SyncTarget;
     var cursor as Lang.Number;
     var manual as Lang.Boolean;
     var revision as Lang.Number;
@@ -151,7 +197,7 @@ class SyncTransfer {
     function initialize(
         selected as Note,
         destination as Lang.Number,
-        settings as Lang.Array<Lang.String>,
+        settings as SyncTarget,
         progress as SyncProgress,
         stopAt as Lang.Number?,
         callback as Method(error as Lang.String?) as Void
@@ -168,7 +214,7 @@ class SyncTransfer {
 
     function targetStillConfigured() as Lang.Boolean {
         var settings = SyncTargets.get(slot);
-        return settings != null && target[0].equals(settings[0]) && target[1].equals(settings[1]);
+        return settings != null && target.url.equals(settings.url) && target.token.equals(settings.token);
     }
 
     function send() as Void {
@@ -188,15 +234,15 @@ class SyncTransfer {
         var options = {
             :method => Communications.HTTP_REQUEST_METHOD_PUT,
             :headers => {
-                "Authorization" => "Bearer " + target[1],
+                "Authorization" => "Bearer " + target.token,
                 "Content-Type" => "application/octet-stream"
             },
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
         };
         var metadata = null;
         if (cursor < note.chunks) {
-            var chunk = Application.Storage.getValue(note.id + ":" + cursor);
-            if (!(chunk instanceof Lang.ByteArray)) {
+            var chunk = NoteStorage.readChunk(note.id, cursor);
+            if (chunk == null) {
                 finished.invoke("Missing audio");
                 return;
             }
@@ -205,7 +251,7 @@ class SyncTransfer {
         } else {
             options[:method] = Communications.HTTP_REQUEST_METHOD_POST;
             options[:headers] = {
-                "Authorization" => "Bearer " + target[1],
+                "Authorization" => "Bearer " + target.token,
                 "Content-Type" => "application/json"
             };
             path += "/complete";
@@ -213,16 +259,17 @@ class SyncTransfer {
                 "id" => note.id,
                 "created" => note.created,
                 "seconds" => note.seconds,
-                "state" => note.state,
+                "state" => NoteStorage.encodeState(note.state),
                 "chunks" => note.chunks,
                 "bytes" => note.bytes,
                 "extension" => note.extension,
-                "format" => note.format
+                "format" => note.format.toArray()
             };
         }
         try {
-            Communications.makeWebRequest(target[0] + path, metadata, options, method(:response));
+            Communications.makeWebRequest(target.url + path, metadata, options, method(:response));
         } catch (e) {
+            Log.warn("Send recording to server", e);
             finished.invoke("Connection unavailable");
         }
     }
@@ -233,7 +280,7 @@ class SyncTransfer {
             return;
         }
         var error = acknowledge(code, data);
-        if (error != null || cursor == -1) {
+        if (error != null || cursor == SyncTargets.COMPLETE) {
             finished.invoke(error);
         } else {
             send();
@@ -244,28 +291,33 @@ class SyncTransfer {
         var error = null;
         try {
             // Re-read state to preserve other targets' progress. A deleted recording has no first chunk.
-            if (Application.Storage.getValue(note.id + ":0") == null) {
+            if (!NoteStorage.hasChunk(note.id, 0)) {
                 return "Recording deleted";
             }
             var state = SyncTargets.read(note);
-            var progress = SyncTargets.progress(note, state, slot, target[0]);
+            var progress = SyncTargets.progress(note, state, slot, target.url);
             if (progress.cursor != cursor || progress.manual != manual || progress.revision != revision) {
                 return "Sync queue changed";
             }
-            var ok = data instanceof Lang.Dictionary ? data["ok"] : null;
-            if (code == 200 && ok instanceof Lang.Boolean && ok) {
+            var ok = code == 200 ? ReceiverResponse.parseAcknowledgement(data) : null;
+            if (code == 200 && ok == null) {
+                System.println("WARN Invalid receiver acknowledgement");
+                return "Invalid receiver acknowledgement";
+            }
+            if (ok == true) {
                 var complete = cursor == note.chunks;
-                cursor = complete ? -1 : cursor + 1;
-                state[slot] = [target[0], cursor, !complete && manual, revision];
-                Application.Storage.setValue(SyncTargets.key(note), state);
+                cursor = complete ? SyncTargets.COMPLETE : cursor + 1;
+                state[slot] = new SyncProgress(target.url, cursor, !complete && manual, revision).toArray();
+                SyncTargets.save(note, state);
             } else {
                 if (code == 409) {
-                    state[slot] = [target[0], 0, manual, revision];
-                    Application.Storage.setValue(SyncTargets.key(note), state);
+                    state[slot] = new SyncProgress(target.url, 0, manual, revision).toArray();
+                    SyncTargets.save(note, state);
                 }
                 error = "Sync error " + code;
             }
         } catch (e) {
+            Log.warn("Save server sync progress", e);
             error = "Could not save sync progress";
         }
         return error;

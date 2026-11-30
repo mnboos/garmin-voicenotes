@@ -2,13 +2,38 @@ import Toybox.Application;
 import Toybox.Lang;
 
 (:background)
-typedef NoteFormat as [Lang.Number, Lang.Number, Lang.Number, Lang.Number];
+class NoteFormat {
+    var container as Lang.Number;
+    var codec as Lang.Number;
+    var frequency as Lang.Number;
+    var channels as Lang.Number;
+
+    function initialize(container as Lang.Number, codec as Lang.Number, frequency as Lang.Number, channels as Lang.Number) {
+        self.container = container;
+        self.codec = codec;
+        self.frequency = frequency;
+        self.channels = channels;
+    }
+
+    function toArray() as [Lang.Number, Lang.Number, Lang.Number, Lang.Number] {
+        return [container, codec, frequency, channels];
+    }
+}
+
+(:background)
+enum NoteState {
+    NOTE_DRAFT,
+    NOTE_RECORDING,
+    NOTE_SAVED,
+    NOTE_INTERRUPTED,
+    NOTE_DELETING
+}
 
 (:background)
 class Note {
     var id as Lang.String;
     var created as Lang.Number;
-    var state as Lang.String;
+    var state as NoteState;
     var extension as Lang.String;
     var format as NoteFormat;
     var chunks as Lang.Number = 0;
@@ -19,7 +44,7 @@ class Note {
     function initialize(
         id as Lang.String,
         created as Lang.Number,
-        state as Lang.String,
+        state as NoteState,
         extension as Lang.String,
         format as NoteFormat
     ) {
@@ -33,9 +58,81 @@ class Note {
 
 (:background)
 module NoteStorage {
+    const CATALOGUE_KEY = "notes";
+
+    function chunkKey(id as Lang.String, index as Lang.Number) as Lang.String {
+        return id + ":" + index;
+    }
+
+    function readChunk(id as Lang.String, index as Lang.Number) as Lang.ByteArray? {
+        var data = Application.Storage.getValue(chunkKey(id, index));
+        return data instanceof Lang.ByteArray ? data : null;
+    }
+
+    function hasChunk(id as Lang.String, index as Lang.Number) as Lang.Boolean {
+        return Application.Storage.getValue(chunkKey(id, index)) != null;
+    }
+
+    function writeChunk(id as Lang.String, index as Lang.Number, data as Lang.ByteArray) as Void {
+        Application.Storage.setValue(chunkKey(id, index), data);
+    }
+
+    function deleteChunk(id as Lang.String, index as Lang.Number) as Void {
+        Application.Storage.deleteValue(chunkKey(id, index));
+    }
+
+    function phoneReceiptKey(id as Lang.String) as Lang.String {
+        return "phone:" + id;
+    }
+
+    function hasPhoneReceipt(id as Lang.String) as Lang.Boolean {
+        return (true).equals(Application.Storage.getValue(phoneReceiptKey(id)));
+    }
+
+    function savePhoneReceipt(id as Lang.String) as Void {
+        Application.Storage.setValue(phoneReceiptKey(id), true);
+    }
+
+    function deletePhoneReceipt(id as Lang.String) as Void {
+        Application.Storage.deleteValue(phoneReceiptKey(id));
+    }
+
+    // The catalogue and server metadata use the same state strings.
+    function encodeState(state as NoteState) as Lang.String {
+        switch (state) {
+            case NOTE_DRAFT:
+                return "draft";
+            case NOTE_RECORDING:
+                return "recording";
+            case NOTE_SAVED:
+                return "saved";
+            case NOTE_INTERRUPTED:
+                return "interrupted";
+            case NOTE_DELETING:
+                return "deleting";
+        }
+        throw new Lang.InvalidValueException("Invalid note state");
+    }
+
+    function decodeState(state as Lang.String) as NoteState {
+        switch (state) {
+            case "draft":
+                return NOTE_DRAFT;
+            case "recording":
+                return NOTE_RECORDING;
+            case "saved":
+                return NOTE_SAVED;
+            case "interrupted":
+                return NOTE_INTERRUPTED;
+            case "deleting":
+                return NOTE_DELETING;
+        }
+        throw new Lang.InvalidValueException("Invalid note state");
+    }
+
     function load() as Lang.Array<Note> {
         var notes = [] as Lang.Array<Note>;
-        var stored = Application.Storage.getValue("notes");
+        var stored = Application.Storage.getValue(CATALOGUE_KEY);
         if (stored == null) {
             return notes;
         }
@@ -80,7 +177,8 @@ module NoteStorage {
         ) {
             throw new Lang.InvalidValueException("Invalid note audio format");
         }
-        var note = new Note(id, created, state, extension, [container, codec, frequency, channels]);
+        var format = new NoteFormat(container, codec, frequency, channels);
+        var note = new Note(id, created, decodeState(state), extension, format);
         note.seconds = seconds;
         note.bytes = bytes;
         note.chunks = chunks;
@@ -99,15 +197,15 @@ module NoteStorage {
                 "chunks" => note.chunks,
                 "bytes" => note.bytes,
                 "seconds" => note.seconds,
-                "state" => note.state,
+                "state" => encodeState(note.state),
                 "extension" => note.extension,
-                "format" => note.format
+                "format" => note.format.toArray()
             } as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>;
             if (note.uploaded) {
                 record["uploaded"] = true;
             }
             records.add(record);
         }
-        Application.Storage.setValue("notes", records);
+        Application.Storage.setValue(CATALOGUE_KEY, records);
     }
 }

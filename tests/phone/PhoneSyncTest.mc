@@ -46,11 +46,11 @@ function base64(bytes as Lang.ByteArray) as Lang.String {
 
 // The vector tests/WatchCryptoTest.java checks in the Android companion.
 function vectorKeys() as PhoneKeys {
-    return PhoneCrypto.derive(filled(32, 1), filled(64, 2), filled(64, 3))[0] as PhoneKeys;
+    return PhoneCrypto.derive(filled(32, 1), filled(64, 2), filled(64, 3)).keys;
 }
 
 function pairPhone() as Void {
-    Application.Storage.setValue(PhoneCrypto.STORE, vectorKeys());
+    PhoneCrypto.storeKeys(vectorKeys());
 }
 
 function read(id as Lang.String, offset as Lang.Number or Lang.String or Null) as PhoneResponse? {
@@ -58,7 +58,7 @@ function read(id as Lang.String, offset as Lang.Number or Lang.String or Null) a
 }
 
 function save(id as Lang.String, bytes as Lang.Number) as PhoneResponse? {
-    var mac = PhoneCrypto.hmac(vectorKeys()[2], [
+    var mac = PhoneCrypto.hmac(vectorKeys().authenticationKey, [
         PhoneCrypto.text("saved\n" + id + "\n" + bytes + "\n")
     ]);
     return ask("saved", { "id" => id, "bytes" => bytes, "mac" => base64(mac) });
@@ -108,11 +108,11 @@ function decode(reply as PhoneResponse, size as Lang.Number) as Lang.ByteArray {
     var header = PhoneCrypto.text(
         "block\n" + reply["id"] + "\n" + size + "\n" + reply["offset"] + "\n"
     );
-    Test.assert(PhoneCrypto.hmac(keys[2], [header, sealed]).equals(reply["mac"]));
+    Test.assert(PhoneCrypto.hmac(keys.authenticationKey, [header, sealed]).equals(reply["mac"]));
     var cipher = new Cryptography.Cipher({
         :algorithm => Cryptography.CIPHER_AES256,
         :mode => Cryptography.MODE_CBC,
-        :key => keys[1],
+        :key => keys.encryptionKey,
         :iv => sealed.slice(0, 16)
     });
     var plain = cipher.decrypt(sealed.slice(16, null));
@@ -150,13 +150,15 @@ function phoneProtocolBasics(logger as Test.Logger) as Lang.Boolean {
         Test.assert(ask("bogus", {}) == null);
         Test.assert(PhoneSync.reply({ "v" => 2, "rid" => "r", "op" => "ping" }, null) == null);
         Test.assert(PhoneSync.reply({ "v" => 1, "op" => "ping" }, null) == null);
+        Test.assert(PhoneSync.reply({ "v" => "1", "rid" => "r", "op" => "ping" }, null) == null);
+        Test.assert(PhoneSync.reply({ "v" => 1, "rid" => "r", "op" => true }, null) == null);
         var reply = ask("ping", {}) as PhoneResponse;
         Test.assertEqual("r", reply["rid"]);
         Test.assertEqual(1, reply["v"]);
         Test.assertEqual(1, reply["e2e"]);
         Test.assert(reply["pair"] == null);
         pairPhone();
-        Test.assertEqual(vectorKeys()[0], (ask("ping", {}) as PhoneResponse)["pair"]);
+        Test.assertEqual(vectorKeys().id, (ask("ping", {}) as PhoneResponse)["pair"]);
     } finally {
         Application.Storage.clearValues();
     }
@@ -284,7 +286,7 @@ function phoneResumesMidTransfer(logger as Test.Logger) as Lang.Boolean {
 
 (:test)
 function phoneStatusTexts(logger as Test.Logger) as Lang.Boolean {
-    var note = new Note("n", 0, "saved", "wav", [0, 0, 0, 0]);
+    var note = new Note("n", 0, NOTE_SAVED, "wav", new NoteFormat(0, 0, 0, 0));
     note.bytes = 2000;
     var items = [note];
     Test.assertEqual("Phone connected", PhoneStatus.text({ "op" => "pong" }, items));
@@ -305,18 +307,41 @@ function phoneStatusTexts(logger as Test.Logger) as Lang.Boolean {
 (:test)
 function phoneCryptoMatchesCompanion(logger as Test.Logger) as Lang.Boolean {
     var derived = PhoneCrypto.derive(filled(32, 1), filled(64, 2), filled(64, 3));
-    var keys = derived[0];
-    Test.assertEqual("39b7aa647c599c38", keys[0].toLower());
-    Test.assertEqual("301993", derived[1]);
+    var keys = derived.keys;
+    Test.assertEqual("39b7aa647c599c38", keys.id.toLower());
+    Test.assertEqual("301993", derived.code);
     Test.assertEqual(
         "f6a563b9549cc520b7318f56e1148b97a7a5497231261d627e73e622eb665c5d",
         hex(PhoneCrypto.watchTag(keys))
     );
     Test.assertEqual(
         "6858c241d539dae4225f6229d0ac7a5b5b94a2d3e54a474488a2770debbe6155",
-        hex(PhoneCrypto.hmac(keys[2], [PhoneCrypto.text("saved\na1-2\n4097\n")]))
+        hex(PhoneCrypto.hmac(keys.authenticationKey, [PhoneCrypto.text("saved\na1-2\n4097\n")]))
     );
     return true;
+}
+
+(:test)
+function storedPairingRequiresFullKeys(logger as Test.Logger) as Lang.Boolean {
+    Application.Storage.clearValues();
+    try {
+        var keys = vectorKeys();
+        Application.Storage.setValue(PhoneCrypto.STORE, [keys.id, keys.encryptionKey, keys.authenticationKey]);
+        var loaded = PhoneCrypto.keys();
+        Test.assert(loaded != null);
+        if (loaded != null) {
+            Test.assertEqual(keys.id, loaded.id);
+            Test.assert(keys.encryptionKey.equals(loaded.encryptionKey));
+            Test.assert(keys.authenticationKey.equals(loaded.authenticationKey));
+        }
+        Application.Storage.setValue(PhoneCrypto.STORE, [keys.id, [1]b, keys.authenticationKey]);
+        Test.assert(PhoneCrypto.keys() == null);
+        Application.Storage.setValue(PhoneCrypto.STORE, [keys.id, keys.encryptionKey, [1]b]);
+        Test.assert(PhoneCrypto.keys() == null);
+        return true;
+    } finally {
+        Application.Storage.clearValues();
+    }
 }
 
 (:test)
@@ -388,17 +413,17 @@ function phonePairsInTheForeground(logger as Test.Logger) as Lang.Boolean {
             )
         );
         var derived = PhoneCrypto.derive(agreement.generateSecret(), phoneKey, watchKey);
-        Test.assert(PhoneCrypto.watchTag(derived[0]).equals(answer["tag"]));
-        Test.assertEqual(derived[1], pairing.code());
+        Test.assert(PhoneCrypto.watchTag(derived.keys).equals(answer["tag"]));
+        Test.assertEqual(derived.code, pairing.code());
 
         // A stale answer does not store anything; the matching one does.
         Test.assert(!pairing.finish(true, pairing.attempt - 1));
         Test.assert(PhoneCrypto.keys() == null);
         Test.assert(pairing.finish(true, pairing.attempt));
         var storedKeys = PhoneCrypto.keys();
-        Test.assertEqual(derived[0][0], storedKeys == null ? null : storedKeys[0]);
+        Test.assertEqual(derived.keys.id, storedKeys == null ? null : storedKeys.id);
         Test.assert(!pairing.waiting());
-        logger.debug("pairing code " + derived[1]);
+        logger.debug("pairing code " + derived.code);
     } finally {
         Application.Storage.clearValues();
     }

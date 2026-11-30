@@ -4,10 +4,39 @@ import Toybox.Lang;
 import Toybox.StringUtil;
 
 (:background, :companion)
-typedef PhoneKeys as [Lang.String, Lang.ByteArray, Lang.ByteArray];
+class PhoneKeys {
+    var id as Lang.String;
+    var encryptionKey as Lang.ByteArray;
+    var authenticationKey as Lang.ByteArray;
+
+    function initialize(id as Lang.String, encryptionKey as Lang.ByteArray, authenticationKey as Lang.ByteArray) {
+        self.id = id;
+        self.encryptionKey = encryptionKey;
+        self.authenticationKey = authenticationKey;
+    }
+}
 
 (:background, :companion)
-typedef PairingCandidate as [PhoneKeys, Lang.String];
+class PairingCandidate {
+    var keys as PhoneKeys;
+    var code as Lang.String;
+
+    function initialize(keys as PhoneKeys, code as Lang.String) {
+        self.keys = keys;
+        self.code = code;
+    }
+}
+
+(:background, :companion)
+class SealedBlock {
+    var data as Lang.ByteArray;
+    var mac as Lang.ByteArray;
+
+    function initialize(data as Lang.ByteArray, mac as Lang.ByteArray) {
+        self.data = data;
+        self.mac = mac;
+    }
+}
 
 // End-to-end encryption between the watch and the Android inbox. Garmin Connect only relays
 // ciphertext. The companion's src/sync/WatchCrypto.kt describes the protocol; both sides must
@@ -17,8 +46,9 @@ module PhoneCrypto {
     const STORE = "e2e:pairing";
     const LABEL = "voicenotes-e2e-1";
     const KEY_BYTES = 64;
+    const SYMMETRIC_KEY_BYTES = 32;
 
-    // [pairing ID, AES-256 key, HMAC key] once a phone is paired.
+    // Keep the stored [pairing ID, AES-256 key, HMAC key] format.
     function keys() as PhoneKeys? {
         var stored = Application.Storage.getValue(STORE);
         if (stored instanceof Lang.Array && stored.size() == 3) {
@@ -26,11 +56,16 @@ module PhoneCrypto {
             var encryption = stored[1];
             var authentication = stored[2];
             if (id instanceof Lang.String && encryption instanceof Lang.ByteArray &&
-                authentication instanceof Lang.ByteArray) {
-                return [id, encryption, authentication];
+                authentication instanceof Lang.ByteArray && encryption.size() == SYMMETRIC_KEY_BYTES &&
+                authentication.size() == SYMMETRIC_KEY_BYTES) {
+                return new PhoneKeys(id, encryption, authentication);
             }
         }
         return null;
+    }
+
+    function storeKeys(keys as PhoneKeys) as Void {
+        Application.Storage.setValue(STORE, [keys.id, keys.encryptionKey, keys.authenticationKey]);
     }
 
     function text(value as Lang.String) as Lang.ByteArray {
@@ -55,6 +90,7 @@ module PhoneCrypto {
             });
             return bytes instanceof Lang.ByteArray ? bytes : null;
         } catch (e) {
+            Log.warn("Decode base64 phone data", e);
             return null;
         }
     }
@@ -76,7 +112,7 @@ module PhoneCrypto {
         return hash.digest();
     }
 
-    // The same steps as WatchCrypto.derive on the phone. Returns [keys, six-digit code].
+    // The same steps as WatchCrypto.derive on the phone.
     function derive(
         secret as Lang.ByteArray,
         phoneKey as Lang.ByteArray,
@@ -92,23 +128,23 @@ module PhoneCrypto {
         if (!(id instanceof Lang.String)) {
             throw new Lang.InvalidValueException("Invalid pairing ID");
         }
-        return [[id, hmac(root, [text("enc")]), hmac(root, [text("mac")])],
-            (number % 1000000).format("%06d")];
+        var keys = new PhoneKeys(id, hmac(root, [text("enc")]), hmac(root, [text("mac")]));
+        return new PairingCandidate(keys, (number % 1000000).format("%06d"));
     }
 
     function watchTag(keys as PhoneKeys) as Lang.ByteArray {
-        return hmac(keys[2], [text("pair-watch")]);
+        return hmac(keys.authenticationKey, [text("pair-watch")]);
     }
 
     // AES-256-CBC with a random IV and PKCS#7 padding, then HMAC-SHA256 over the note, its size,
-    // the offset, and IV plus ciphertext. Returns [IV and ciphertext, MAC].
+    // the offset, and IV plus ciphertext.
     function seal(
         keys as PhoneKeys,
         id as Lang.String,
         size as Lang.Number,
         offset as Lang.Number,
         audio as Lang.ByteArray
-    ) as Lang.Array<Lang.ByteArray> {
+    ) as SealedBlock {
         var iv = Cryptography.randomBytes(16);
         // Cipher does not pad by itself.
         var padded = audio.slice(0, null);
@@ -119,13 +155,13 @@ module PhoneCrypto {
         var cipher = new Cryptography.Cipher({
             :algorithm => Cryptography.CIPHER_AES256,
             :mode => Cryptography.MODE_CBC,
-            :key => keys[1],
+            :key => keys.encryptionKey,
             :iv => iv
         });
         var sealed = iv.slice(0, null);
         sealed.addAll(cipher.encrypt(padded));
         var header = text("block\n" + id + "\n" + size + "\n" + offset + "\n");
-        return [sealed, hmac(keys[2], [header, sealed])];
+        return new SealedBlock(sealed, hmac(keys.authenticationKey, [header, sealed]));
     }
 
     // Only the paired phone may mark a note as delivered.
@@ -134,7 +170,7 @@ module PhoneCrypto {
         if (received == null || id == null || bytes == null) {
             return false;
         }
-        var expected = hmac(keys[2], [
+        var expected = hmac(keys.authenticationKey, [
             text("saved\n" + id + "\n" + bytes + "\n")
         ]);
         return received.equals(expected);
@@ -192,7 +228,7 @@ class PhonePairing {
         return {
             "op" => "pair-key",
             "key" => own,
-            "tag" => PhoneCrypto.watchTag(derived[0])
+            "tag" => PhoneCrypto.watchTag(derived.keys)
         };
     }
 
@@ -201,7 +237,7 @@ class PhonePairing {
     }
 
     function code() as Lang.String? {
-        return candidate == null ? null : candidate[1];
+        return candidate == null ? null : candidate.code;
     }
 
     // An answer counts only for the code it was given for.
@@ -210,7 +246,7 @@ class PhonePairing {
             return false;
         }
         if (accepted) {
-            Application.Storage.setValue(PhoneCrypto.STORE, candidate[0]);
+            PhoneCrypto.storeKeys(candidate.keys);
         }
         candidate = null;
         return accepted;

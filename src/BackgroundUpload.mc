@@ -6,6 +6,8 @@ import Toybox.System;
 
 (:background)
 class BackgroundUpload extends System.ServiceDelegate {
+    const NEXT_SLOT_KEY = "sync:nextSlot";
+
     var transfer as SyncTransfer? = null;
     var uploading as Lang.Boolean = false;
     var phoneReplies as Lang.Number = 0;
@@ -40,6 +42,7 @@ class BackgroundUpload extends System.ServiceDelegate {
                         new PhoneReply(method(:phoneReplyFinished))
                     );
                 } catch (e) {
+                    Log.warn("Send background phone reply", e);
                     phoneReplyFinished();
                 }
                 return;
@@ -74,7 +77,7 @@ class BackgroundUpload extends System.ServiceDelegate {
         }
         items = stored;
         uploading = true;
-        var savedSlot = Application.Storage.getValue("sync:nextSlot");
+        var savedSlot = Application.Storage.getValue(NEXT_SLOT_KEY);
         nextSlot = savedSlot instanceof Lang.Number ? savedSlot : 0;
         deadline = System.getTimer() + 20000;
         runNext();
@@ -100,8 +103,8 @@ class BackgroundUpload extends System.ServiceDelegate {
                     var note = items[i];
                     if (
                         note.bytes <= 0 ||
-                        "deleting".equals(note.state) ||
-                        "draft".equals(note.state)
+                        note.state == NOTE_DELETING ||
+                        note.state == NOTE_DRAFT
                     ) {
                         continue;
                     }
@@ -109,16 +112,16 @@ class BackgroundUpload extends System.ServiceDelegate {
                         note,
                         SyncTargets.read(note),
                         slot,
-                        target[0]
+                        target.url
                     );
-                    if (progress.cursor == -1 || (!auto && !progress.manual)) {
+                    if (progress.cursor == SyncTargets.COMPLETE || (!auto && !progress.manual)) {
                         continue;
                     }
-                    if (note.state.equals("recording")) {
-                        note.state = "interrupted";
+                    if (note.state == NOTE_RECORDING) {
+                        note.state = NOTE_INTERRUPTED;
                     }
                     nextSlot = (slot + 1) % SyncTargets.COUNT;
-                    Application.Storage.setValue("sync:nextSlot", nextSlot);
+                    Application.Storage.setValue(NEXT_SLOT_KEY, nextSlot);
                     Application.Storage.setValue(rotationKey, i + 1);
                     transfer = new SyncTransfer(
                         note,

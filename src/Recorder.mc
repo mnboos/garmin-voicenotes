@@ -27,7 +27,7 @@ class Recorder {
         store = notes;
         for (var i = 0; i < store.items.size(); i++) {
             var draft = store.items[i];
-            if ("draft".equals(draft.state)) {
+            if (draft.state == NOTE_DRAFT) {
                 note = draft;
                 awaitingDecision = true;
                 message = "Keep this recording?";
@@ -87,7 +87,7 @@ class Recorder {
                 :windowFilledBehavior => Audio.Capture.WINDOW_FILLED_CONTINUE
             });
             var state =
-                (false).equals(Application.Properties.getValue("autoSave")) ? "draft" : "recording";
+                (false).equals(Application.Properties.getValue("autoSave")) ? NOTE_DRAFT : NOTE_RECORDING;
             note = store.create(format, ext, state);
             readLimit();
             started = System.getTimer();
@@ -96,6 +96,7 @@ class Recorder {
             message = "Recording";
             Audio.Capture.start();
         } catch (e) {
+            Log.warn("Start recording", e);
             active = false;
             finishing = false;
             message = "Cannot record / storage full";
@@ -126,6 +127,7 @@ class Recorder {
         try {
             Audio.Capture.stop();
         } catch (e) {
+            Log.warn("Stop recording", e);
             onError(Audio.Capture.CAPTURE_ERR_INTERNAL);
         }
     }
@@ -169,6 +171,7 @@ class Recorder {
         try {
             store.append(note, data);
         } catch (e) {
+            Log.warn("Save recording chunk", e);
             partial = true;
             stop();
         }
@@ -206,14 +209,14 @@ class Recorder {
                 : partial
                   ? "Partial note saved"
                   : "Saved on watch";
-        if ("draft".equals(current.state)) {
+        if (current.state == NOTE_DRAFT) {
             awaitingDecision = true;
             message = "Keep this recording?";
             if (current.bytes == 0) {
                 resolveDraft(false);
             }
         } else {
-            current.state = partial || current.bytes == 0 ? "interrupted" : "saved";
+            current.state = partial || current.bytes == 0 ? NOTE_INTERRUPTED : NOTE_SAVED;
         }
         persistStatus();
         if (!closing && feedback("vibrateOnStop", "soundOnStop", 1000)) {
@@ -228,7 +231,7 @@ class Recorder {
         }
         try {
             if (keep && current.bytes > 0) {
-                current.state = partial ? "interrupted" : "saved";
+                current.state = partial ? NOTE_INTERRUPTED : NOTE_SAVED;
                 store.save();
                 message = partial ? "Partial note saved" : "Saved on watch";
             } else {
@@ -238,7 +241,8 @@ class Recorder {
             awaitingDecision = false;
             note = null;
         } catch (e) {
-            current.state = "draft";
+            Log.warn("Resolve recording draft", e);
+            current.state = NOTE_DRAFT;
             message = keep ? "Save failed. Try again." : "Delete failed. Try again.";
         }
         WatchUi.requestUpdate();
@@ -269,7 +273,9 @@ class Recorder {
             try {
                 Attention.playTone({ :toneProfile => [new Attention.ToneProfile(pitch, 150)] });
                 played = true;
-            } catch (e) {}
+            } catch (e) {
+                Log.warn("Play recording tone", e);
+            }
         }
         return played;
     }
@@ -277,22 +283,25 @@ class Recorder {
         if (Attention has :vibrate) {
             try {
                 Attention.vibrate(profile);
-            } catch (e) {}
+            } catch (e) {
+                Log.warn("Vibrate watch", e);
+            }
         }
     }
     function persistStatus() as Void {
         try {
             store.save();
         } catch (e) {
+            Log.warn("Save recording status", e);
             message = "Audio kept; status save failed";
         }
     }
     function markInterrupted() as Void {
-        if (note != null && "draft".equals(note.state)) {
+        if (note != null && note.state == NOTE_DRAFT) {
             awaitingDecision = true;
             resolveDraft(false);
         } else if (note != null) {
-            note.state = "interrupted";
+            note.state = NOTE_INTERRUPTED;
             persistStatus();
         }
     }

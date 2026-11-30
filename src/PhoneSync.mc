@@ -10,6 +10,33 @@ typedef PhoneResponse as Lang.Dictionary<Communications.TransmitKeyType, Communi
 typedef PhoneReplyCallback as Method() as Void;
 
 (:background, :companion)
+enum PhoneOperation {
+    PHONE_PING,
+    PHONE_PAIR_START,
+    PHONE_PAIR_KEY,
+    PHONE_NEXT,
+    PHONE_READ,
+    PHONE_SAVED
+}
+
+(:background, :companion)
+class PhoneRequest {
+    var operation as PhoneOperation;
+    var requestId as Lang.String;
+    var id as Lang.String? = null;
+    var key as Lang.String? = null;
+    var offset as Lang.Number? = null;
+    var sealed as Lang.Boolean = false;
+    var bytes as Lang.Number? = null;
+    var mac as Lang.String? = null;
+
+    function initialize(operation as PhoneOperation, requestId as Lang.String) {
+        self.operation = operation;
+        self.requestId = requestId;
+    }
+}
+
+(:background, :companion)
 module PhoneSync {
     const BLOCK_BYTES = 4096;
 
@@ -20,69 +47,102 @@ module PhoneSync {
 
     // Audio leaves the watch only encrypted for a paired phone. Pairing needs the app open, so
     // the background service passes no pairing.
-    function reply(request as Lang.Object?, pairing as PhonePairing?) as PhoneResponse? {
-        if (!(request instanceof Lang.Dictionary) || !enabled()) {
+    function reply(message as Lang.Object?, pairing as PhonePairing?) as PhoneResponse? {
+        if (!enabled()) {
             return null;
         }
-        var version = request["v"];
-        var rid = request["rid"];
-        var op = request["op"];
+        var request = decodeRequest(message);
+        if (request == null) {
+            return null;
+        }
+        var response = answer(request, pairing);
+        response["v"] = 1;
+        response["rid"] = request.requestId;
+        return response;
+    }
+
+    function decodeOperation(op as Lang.String) as PhoneOperation? {
+        switch (op) {
+            case "ping":
+                return PHONE_PING;
+            case "pair-start":
+                return PHONE_PAIR_START;
+            case "pair-key":
+                return PHONE_PAIR_KEY;
+            case "next":
+                return PHONE_NEXT;
+            case "read":
+                return PHONE_READ;
+            case "saved":
+                return PHONE_SAVED;
+        }
+        return null;
+    }
+
+    function decodeRequest(message as Lang.Object?) as PhoneRequest? {
+        if (!(message instanceof Lang.Dictionary)) {
+            return null;
+        }
+        var version = message["v"];
+        var rid = message["rid"];
+        var op = message["op"];
         if (!(version instanceof Lang.Number) || version != 1 ||
             !(rid instanceof Lang.String) || !(op instanceof Lang.String)) {
             return null;
         }
-        var response = answer(request, pairing, op);
-        if (response != null) {
-            response["v"] = 1;
-            response["rid"] = rid;
+        var operation = decodeOperation(op);
+        if (operation == null) {
+            return null;
         }
-        return response;
+        var request = new PhoneRequest(operation, rid);
+        var id = message["id"];
+        var key = message["key"];
+        var offset = message["offset"];
+        var sealed = message["sealed"];
+        var bytes = message["bytes"];
+        var mac = message["mac"];
+        request.id = id instanceof Lang.String ? id : null;
+        request.key = key instanceof Lang.String ? key : null;
+        request.offset = offset instanceof Lang.Number ? offset : null;
+        request.sealed = sealed instanceof Lang.Boolean ? sealed : false;
+        request.bytes = bytes instanceof Lang.Number ? bytes : null;
+        request.mac = mac instanceof Lang.String ? mac : null;
+        return request;
     }
 
-    function answer(request as Lang.Dictionary, pairing as PhonePairing?, op as Lang.String) as PhoneResponse? {
+    function answer(request as PhoneRequest, pairing as PhonePairing?) as PhoneResponse {
         try {
-            if (op.equals("ping")) {
+            if (request.operation == PHONE_PING) {
                 var response = pong();
                 var keys = PhoneCrypto.keys();
                 if (keys != null) {
-                    response["pair"] = keys[0];
+                    response["pair"] = keys.id;
                 }
                 if (pairing != null && pairing.waiting()) {
                     response["pairing"] = true;
                 }
                 return response;
-            } else if (op.equals("pair-start")) {
+            } else if (request.operation == PHONE_PAIR_START) {
                 return
                     pairing == null
                         ? { "op" => "pair-unavailable" }
                         : { "op" => "pair-commit", "commit" => pairing.start() };
-            } else if (op.equals("pair-key")) {
-                var key = request["key"];
+            } else if (request.operation == PHONE_PAIR_KEY) {
                 return
                     pairing == null
                         ? { "op" => "pair-unavailable" }
-                        : pairing.receive(key instanceof Lang.String ? key : null);
-            } else if (op.equals("next")) {
+                        : pairing.receive(request.key);
+            } else if (request.operation == PHONE_NEXT) {
                 return offer();
-            }
-            var value = request["id"];
-            var id = value instanceof Lang.String ? value : null;
-            if (op.equals("read")) {
-                var offset = request["offset"];
-                var sealed = request["sealed"];
-                return block(id, offset instanceof Lang.Number ? offset : null,
-                    sealed instanceof Lang.Boolean ? sealed : false);
-            }
-            if (op.equals("saved")) {
-                var bytes = request["bytes"];
-                var mac = request["mac"];
-                return confirm(id, bytes instanceof Lang.Number ? bytes : null,
-                    mac instanceof Lang.String ? mac : null);
+            } else if (request.operation == PHONE_READ) {
+                return block(request.id, request.offset, request.sealed);
+            } else if (request.operation == PHONE_SAVED) {
+                return confirm(request.id, request.bytes, request.mac);
             }
         } catch (e) {
-            return { "op" => "error" };
+            Log.warn("Handle phone sync request", e);
         }
-        return null;
+        return { "op" => "error" };
     }
 
     function pong() as PhoneResponse {
@@ -95,9 +155,9 @@ module PhoneSync {
 
     function sendable(note as Note) as Lang.Boolean {
         return (
-            !"deleting".equals(note.state) &&
-            !"recording".equals(note.state) &&
-            !"draft".equals(note.state) &&
+            note.state != NOTE_DELETING &&
+            note.state != NOTE_RECORDING &&
+            note.state != NOTE_DRAFT &&
             note.bytes > 0
         );
     }
@@ -120,7 +180,7 @@ module PhoneSync {
         var items = catalogue();
         for (var i = 0; i < items.size(); i++) {
             var note = items[i];
-            if (!sendable(note) || (true).equals(Application.Storage.getValue("phone:" + note.id))) {
+            if (!sendable(note) || NoteStorage.hasPhoneReceipt(note.id)) {
                 continue;
             }
             return {
@@ -162,8 +222,8 @@ module PhoneSync {
             "op" => "block",
             "id" => id,
             "offset" => offset,
-            "data" => box[0],
-            "mac" => box[1]
+            "data" => box.data,
+            "mac" => box.mac
         };
     }
 
@@ -176,7 +236,7 @@ module PhoneSync {
         if (note == null || bytes != note.bytes) {
             return missing(id);
         }
-        Application.Storage.setValue("phone:" + note.id, true);
+        NoteStorage.savePhoneReceipt(note.id);
         return { "op" => "confirmed", "id" => note.id };
     }
 
@@ -189,8 +249,8 @@ module PhoneSync {
             return null;
         }
         for (var i = 0; i < note.chunks; i++) {
-            var data = Application.Storage.getValue(note.id + ":" + i);
-            if (!(data instanceof Lang.ByteArray)) {
+            var data = NoteStorage.readChunk(note.id, i);
+            if (data == null) {
                 return null;
             }
             if (offset < data.size()) {
