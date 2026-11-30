@@ -7,16 +7,19 @@ import Toybox.WatchUi;
 
 class Recorder {
     const FEEDBACK_SETTLE_MS = 350;
+    const REDRAW_MS = 100;
     var store as Notes;
     var note as Note? = null;
     var active as Lang.Boolean = false;
     var startTimer as Timer.Timer? = null;
+    var redrawTimer as Timer.Timer? = null;
     var awaitingDecision as Lang.Boolean = false;
     var closing as Lang.Boolean = false;
     var lastEndFeedback as Lang.Number? = null;
     var partial as Lang.Boolean = false;
     var finishing as Lang.Boolean = false;
     var started as Lang.Number = 0;
+    var stoppedMs as Lang.Number? = null;
     var lastData as Lang.Number = 0;
     var message as Lang.String = "Ready to record";
     var limit as Lang.Number = 0; // 0 = no limit
@@ -89,10 +92,12 @@ class Recorder {
             note = store.create(format, ext, state);
             readLimit();
             started = System.getTimer();
+            stoppedMs = null;
             lastData = started;
             active = true;
             message = "Recording";
             Audio.Capture.start();
+            startRedraw();
         } catch (e) {
             Log.warn("Start recording", e);
             active = false;
@@ -119,7 +124,10 @@ class Recorder {
             return;
         }
         finishing = true;
-        current.seconds = (System.getTimer() - started) / 1000;
+        var elapsed = System.getTimer() - started;
+        stoppedMs = elapsed;
+        current.seconds = elapsed / 1000;
+        stopRedraw();
         message = "Stopping...";
         WatchUi.requestUpdate();
         try {
@@ -199,6 +207,7 @@ class Recorder {
         if (!finishing) {
             current.seconds = (System.getTimer() - started) / 1000;
         }
+        stopRedraw();
         active = false;
         finishing = false;
         message =
@@ -243,6 +252,28 @@ class Recorder {
             current.state = NOTE_DRAFT;
             message = keep ? "Save failed. Try again." : "Delete failed. Try again.";
         }
+        WatchUi.requestUpdate();
+    }
+    // Elapsed recording time in milliseconds, frozen once stopping begins.
+    function elapsedMs() as Lang.Number {
+        var frozen = stoppedMs;
+        return frozen != null ? frozen : System.getTimer() - started;
+    }
+    // Redraw faster than the app tick so the elapsed time shows tenths of a second.
+    function startRedraw() as Void {
+        stopRedraw();
+        var timer = new Timer.Timer();
+        timer.start(method(:redraw), REDRAW_MS, true);
+        redrawTimer = timer;
+    }
+    function stopRedraw() as Void {
+        var timer = redrawTimer;
+        if (timer != null) {
+            timer.stop();
+            redrawTimer = null;
+        }
+    }
+    function redraw() as Void {
         WatchUi.requestUpdate();
     }
     function readLimit() as Void {

@@ -94,10 +94,9 @@ class HomeView extends WatchUi.View {
         }
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         var status = app.notes.items.size() + " notes";
-        var current = app.recorder.note;
-        if (app.recorder.active && current != null) {
+        if (app.recorder.active && app.recorder.note != null) {
             status =
-                current.seconds +
+                (app.recorder.elapsedMs() / 1000.0).format("%.1f") +
                 (app.recorder.limit > 0 ? " / " + app.recorder.limit + " s" : " seconds");
         }
         dc.drawText(w / 2, h * 0.59, Graphics.FONT_SMALL, status, Graphics.TEXT_JUSTIFY_CENTER);
