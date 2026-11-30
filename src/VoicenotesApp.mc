@@ -25,6 +25,10 @@ class VoicenotesApp extends Application.AppBase {
     var phoneSyncActive as Lang.Boolean = false;
     (:companion)
     var pairing as PhonePairing? = null;
+    (:companion)
+    var directSync as DirectPhoneSync? = null;
+    (:companion)
+    var directProfileReady as Lang.Boolean = false;
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
     var autoStartPending as Lang.Boolean = false;
@@ -88,18 +92,20 @@ class VoicenotesApp extends Application.AppBase {
             WatchUi.requestUpdate();
         }
     }
-    (:companion)
+    (:companion, :typecheck(disableBackgroundCheck))
     function stopPhoneSync() as Void {
+        stopDirectSync();
         if (PhoneSync.enabled() && Settings.backgroundPhoneSync()) {
             Background.registerForPhoneAppMessageEvent();
         }
     }
     // Applies a change to the companion sync setting while the app is open.
-    (:companion)
+    (:companion, :typecheck(disableBackgroundCheck))
     function phoneSyncChanged() as Void {
         if (PhoneSync.enabled()) {
             startPhoneSync();
         } else {
+            stopDirectSync();
             Communications.registerForPhoneAppMessages(null);
             phoneMessage = "";
             phoneSyncActive = false;
@@ -107,6 +113,9 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:companion, :typecheck(disableBackgroundCheck))
     function onPhoneMessage(message as Communications.PhoneAppMessage) as Void {
+        if (directSync != null) {
+            return;
+        }
         var request = message.data;
         if (!(request instanceof Lang.Dictionary)) {
             return;
@@ -127,6 +136,39 @@ class VoicenotesApp extends Application.AppBase {
             Log.warn("Handle phone message", e);
             showPhoneStatus("Phone sync failed");
         }
+    }
+    (:companion, :typecheck(disableBackgroundCheck))
+    function startDirectSync() as Void {
+        if (!(Toybox has :BluetoothLowEnergy) || !PhoneSync.enabled()) {
+            return;
+        }
+        if (directSync != null) {
+            finishDirectSync("Bluetooth sync stopped");
+            return;
+        }
+        if (pairing != null) {
+            pairing.cancel();
+        }
+        var sync = new DirectPhoneSync(self);
+        directSync = sync;
+        showPhoneStatus("Looking for Android inbox");
+        sync.start();
+    }
+    (:companion, :typecheck(disableBackgroundCheck))
+    function stopDirectSync() as Void {
+        var sync = directSync;
+        directSync = null;
+        if (sync != null) {
+            if (pairing != null) {
+                pairing.cancel();
+            }
+            sync.stop();
+        }
+    }
+    (:companion, :typecheck(disableBackgroundCheck))
+    function finishDirectSync(status as Lang.String) as Void {
+        stopDirectSync();
+        showPhoneStatus(status);
     }
     (:companion, :typecheck(disableBackgroundCheck))
     function showPairingCode() as Void {
@@ -399,6 +441,9 @@ class VoicenotesApp extends Application.AppBase {
         var menu = new WatchUi.Menu2({ :title => "Saved notes" });
         if (self has :syncNow && phoneSyncActive) {
             menu.addItem(new WatchUi.MenuItem("Sync now", null, MENU_SYNC_NOW, null));
+            if (Toybox has :BluetoothLowEnergy) {
+                menu.addItem(new WatchUi.MenuItem("Direct Bluetooth", null, MENU_DIRECT_SYNC, null));
+            }
         }
         if (self has :saveDemoNote) {
             menu.addItem(new WatchUi.MenuItem("Save sample WAV", null, MENU_SAVE_SAMPLE, null));

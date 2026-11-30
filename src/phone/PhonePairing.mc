@@ -60,6 +60,13 @@ class PhonePairing {
         return candidate != null;
     }
 
+    function cancel() as Void {
+        pair = null;
+        own = null;
+        candidate = null;
+        attempt++;
+    }
+
     function code() as Lang.String? {
         return candidate == null ? null : candidate.code;
     }

@@ -9,6 +9,31 @@ const CHUNK_BYTES = 4096;
 // Larger than the 80,000-byte limit the phone sync used to have.
 const LARGE_BYTES = 96044;
 
+// The Android companion checks the same bytes in WatchRequestTest.
+(:test)
+function directBluetoothWire(logger as Test.Logger) as Lang.Boolean {
+    var request = DirectPhoneWire.decode([
+        1, 1, 0, 4, 114, 101, 97, 100, 2, 0, 2, 114, 49, 3, 0, 4, 97, 49, 45, 50,
+        5, 0, 4, 0, 0, 1, 2, 6, 0, 1, 1
+    ]b);
+    if (request == null) {
+        return false;
+    }
+    Test.assert("read".equals(request["op"]) && "r1".equals(request["rid"]));
+    var offset = request["offset"];
+    var sealed = request["sealed"];
+    Test.assert("a1-2".equals(request["id"]));
+    Test.assert(offset instanceof Lang.Number && offset == 258);
+    Test.assert(sealed instanceof Lang.Boolean && sealed);
+    Test.assert(DirectPhoneWire.decode([1, 5, 0, 4, 0, 0]b) == null);
+    var reply = DirectPhoneWire.encode({
+        "op" => "block", "rid" => "r1", "id" => "a1-2", "offset" => 258,
+        "mac" => [1, 255]b, "data" => [128, 129, 255]b
+    });
+    Test.assert(hex(reply).equals("01010005626c6f636b020002723103000461312d32050004000001020c000201ff1200038081ff"));
+    return true;
+}
+
 function ask(op as Lang.String, extra as PhoneResponse) as PhoneResponse? {
     var request = { "v" => 1, "rid" => "r", "op" => op } as PhoneResponse;
     var keys = extra.keys();
