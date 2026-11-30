@@ -131,16 +131,16 @@ module DirectPhoneWire {
         append(result, DIRECT_TAG_NOTE_ID, reply[PHONE_FIELD_NOTE_ID]);
         append(result, DIRECT_TAG_OFFSET, reply[PHONE_FIELD_OFFSET]);
         append(result, DIRECT_TAG_BYTES, reply[PHONE_FIELD_BYTES]);
-        append(result, DIRECT_TAG_ENCRYPTED, reply["e2e"]);
-        append(result, DIRECT_TAG_PAIR_ID, reply["pair"]);
+        append(result, DIRECT_TAG_ENCRYPTED, reply[PHONE_FIELD_ENCRYPTED]);
+        append(result, DIRECT_TAG_PAIR_ID, reply[PHONE_FIELD_PAIR_ID]);
         append(result, DIRECT_TAG_REPLY_KEY, reply[PHONE_FIELD_KEY]);
         append(result, DIRECT_TAG_REPLY_MAC, reply[PHONE_FIELD_MAC]);
-        append(result, DIRECT_TAG_PAIRING, reply["pairing"]);
-        append(result, DIRECT_TAG_COMMITMENT, reply["commit"]);
-        append(result, DIRECT_TAG_PAIRING_PROOF, reply["tag"]);
-        append(result, DIRECT_TAG_EXTENSION, reply["ext"]);
-        append(result, DIRECT_TAG_CREATED, reply["created"]);
-        append(result, DIRECT_TAG_AUDIO, reply["data"]);
+        append(result, DIRECT_TAG_PAIRING, reply[PHONE_FIELD_PAIRING]);
+        append(result, DIRECT_TAG_COMMITMENT, reply[PHONE_FIELD_COMMITMENT]);
+        append(result, DIRECT_TAG_PAIRING_PROOF, reply[PHONE_FIELD_PAIRING_PROOF]);
+        append(result, DIRECT_TAG_EXTENSION, reply[PHONE_FIELD_EXTENSION]);
+        append(result, DIRECT_TAG_CREATED, reply[PHONE_FIELD_CREATED]);
+        append(result, DIRECT_TAG_AUDIO, reply[PHONE_FIELD_AUDIO]);
         return result;
     }
 

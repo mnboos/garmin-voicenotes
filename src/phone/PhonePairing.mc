@@ -52,7 +52,7 @@ class PhonePairing {
         return {
             PHONE_FIELD_OPERATION => PHONE_PAIR_KEY_REPLY,
             PHONE_FIELD_KEY => own,
-            "tag" => PhoneCrypto.watchTag(derived.keys)
+            PHONE_FIELD_PAIRING_PROOF => PhoneCrypto.watchTag(derived.keys)
         };
     }
 

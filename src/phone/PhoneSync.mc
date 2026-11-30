@@ -85,16 +85,19 @@ module PhoneSync {
                 var response = pong();
                 var keys = PhoneCrypto.keys();
                 if (keys != null) {
-                    response["pair"] = keys.id;
+                    response[PHONE_FIELD_PAIR_ID] = keys.id;
                 }
                 if (pairing != null && pairing.waiting()) {
-                    response["pairing"] = true;
+                    response[PHONE_FIELD_PAIRING] = true;
                 }
                 return response;
             } else if (PHONE_PAIR_START.equals(request.operation)) {
                 return pairing == null
                     ? { PHONE_FIELD_OPERATION => PHONE_PAIR_UNAVAILABLE }
-                    : { PHONE_FIELD_OPERATION => PHONE_PAIR_COMMIT, "commit" => pairing.start() };
+                    : {
+                          PHONE_FIELD_OPERATION => PHONE_PAIR_COMMIT,
+                          PHONE_FIELD_COMMITMENT => pairing.start()
+                      };
             } else if (PHONE_PAIR_KEY.equals(request.operation)) {
                 return pairing == null
                     ? { PHONE_FIELD_OPERATION => PHONE_PAIR_UNAVAILABLE }
@@ -113,7 +116,7 @@ module PhoneSync {
     }
 
     function pong() as PhoneResponse {
-        return { PHONE_FIELD_OPERATION => PHONE_PONG, "e2e" => 1 };
+        return { PHONE_FIELD_OPERATION => PHONE_PONG, PHONE_FIELD_ENCRYPTED => 1 };
     }
 
     function catalogue() as Lang.Array<Note> {
@@ -154,8 +157,8 @@ module PhoneSync {
                 PHONE_FIELD_OPERATION => PHONE_OFFER,
                 PHONE_FIELD_NOTE_ID => note.id,
                 PHONE_FIELD_BYTES => note.bytes,
-                "ext" => note.extension,
-                "created" => note.created
+                PHONE_FIELD_EXTENSION => note.extension,
+                PHONE_FIELD_CREATED => note.created
             };
         }
         return { PHONE_FIELD_OPERATION => PHONE_EMPTY };
@@ -193,7 +196,7 @@ module PhoneSync {
             PHONE_FIELD_OPERATION => PHONE_BLOCK,
             PHONE_FIELD_NOTE_ID => id,
             PHONE_FIELD_OFFSET => offset,
-            "data" => box.data,
+            PHONE_FIELD_AUDIO => box.data,
             PHONE_FIELD_MAC => box.mac
         };
     }
