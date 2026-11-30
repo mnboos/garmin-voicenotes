@@ -32,7 +32,7 @@ class PhonePairing {
     function receive(phoneKey as Lang.String?) as PhoneResponse {
         var key = PhoneCrypto.fromBase64(phoneKey);
         if (pair == null || own == null || key == null || key.size() != PhoneCrypto.KEY_BYTES) {
-            return { "op" => PHONE_ERROR };
+            return { PHONE_FIELD_OPERATION => PHONE_ERROR };
         }
         var agreement = new Cryptography.KeyAgreement({
             :protocol => Cryptography.KEY_AGREEMENT_ECDH,
@@ -50,14 +50,21 @@ class PhonePairing {
         pair = null;
         attempt++;
         return {
-            "op" => PHONE_PAIR_KEY_REPLY,
-            "key" => own,
-            "tag" => PhoneCrypto.watchTag(derived.keys)
+            PHONE_FIELD_OPERATION => PHONE_PAIR_KEY_REPLY,
+            PHONE_FIELD_KEY => own,
+            PHONE_FIELD_PAIRING_PROOF => PhoneCrypto.watchTag(derived.keys)
         };
     }
 
     function waiting() as Lang.Boolean {
         return candidate != null;
+    }
+
+    function cancel() as Void {
+        pair = null;
+        own = null;
+        candidate = null;
+        attempt++;
     }
 
     function code() as Lang.String? {

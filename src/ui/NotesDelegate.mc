@@ -14,6 +14,12 @@ class NotesDelegate extends WatchUi.Menu2InputDelegate {
     }
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
+        if (id == MENU_DIRECT_SYNC && app has :startDirectSync) {
+            app.browsingNotes = false;
+            WatchUi.popView(WatchUi.SLIDE_DOWN);
+            app.startDirectSync();
+            return;
+        }
         if (id == MENU_SYNC_NOW && app has :syncNow) {
             app.syncNow();
             app.browsingNotes = false;

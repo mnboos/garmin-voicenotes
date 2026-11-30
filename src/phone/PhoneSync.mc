@@ -10,6 +10,7 @@ typedef PhoneReplyCallback as (Method() as Void);
 
 (:background, :companion)
 module PhoneSync {
+    const PROTOCOL_VERSION = 1;
     const BLOCK_BYTES = 4096;
 
     // Sync to the Android companion can be turned off in the settings.
@@ -23,13 +24,16 @@ module PhoneSync {
         if (!enabled()) {
             return null;
         }
-        var request = decodeRequest(message);
-        if (request == null) {
+        return replyTo(decodeRequest(message), pairing);
+    }
+
+    function replyTo(request as PhoneRequest?, pairing as PhonePairing?) as PhoneResponse? {
+        if (!enabled() || request == null) {
             return null;
         }
         var response = answer(request, pairing);
-        response["v"] = 1;
-        response["rid"] = request.requestId;
+        response[PHONE_FIELD_VERSION] = PROTOCOL_VERSION;
+        response[PHONE_FIELD_REQUEST_ID] = request.requestId;
         return response;
     }
 
@@ -51,9 +55,13 @@ module PhoneSync {
             return null;
         }
         var fields = message as Lang.Dictionary<Lang.Object, Lang.Object?>;
-        var rid = FieldDecode.string(fields["rid"]);
-        var op = FieldDecode.string(fields["op"]);
-        if (FieldDecode.number(fields["v"]) != 1 || rid == null || op == null) {
+        var rid = FieldDecode.string(fields[PHONE_FIELD_REQUEST_ID]);
+        var op = FieldDecode.string(fields[PHONE_FIELD_OPERATION]);
+        if (
+            FieldDecode.number(fields[PHONE_FIELD_VERSION]) != PROTOCOL_VERSION ||
+            rid == null ||
+            op == null
+        ) {
             return null;
         }
         var operation = decodeOperation(op);
@@ -61,13 +69,13 @@ module PhoneSync {
             return null;
         }
         var request = new PhoneRequest(operation, rid);
-        var sealed = fields["sealed"];
-        request.id = FieldDecode.string(fields["id"]);
-        request.key = FieldDecode.string(fields["key"]);
-        request.offset = FieldDecode.number(fields["offset"]);
+        var sealed = fields[PHONE_FIELD_SEALED];
+        request.id = FieldDecode.string(fields[PHONE_FIELD_NOTE_ID]);
+        request.key = FieldDecode.string(fields[PHONE_FIELD_KEY]);
+        request.offset = FieldDecode.number(fields[PHONE_FIELD_OFFSET]);
         request.sealed = sealed instanceof Lang.Boolean && sealed;
-        request.bytes = FieldDecode.number(fields["bytes"]);
-        request.mac = FieldDecode.string(fields["mac"]);
+        request.bytes = FieldDecode.number(fields[PHONE_FIELD_BYTES]);
+        request.mac = FieldDecode.string(fields[PHONE_FIELD_MAC]);
         return request;
     }
 
@@ -77,19 +85,22 @@ module PhoneSync {
                 var response = pong();
                 var keys = PhoneCrypto.keys();
                 if (keys != null) {
-                    response["pair"] = keys.id;
+                    response[PHONE_FIELD_PAIR_ID] = keys.id;
                 }
                 if (pairing != null && pairing.waiting()) {
-                    response["pairing"] = true;
+                    response[PHONE_FIELD_PAIRING] = true;
                 }
                 return response;
             } else if (PHONE_PAIR_START.equals(request.operation)) {
                 return pairing == null
-                    ? { "op" => PHONE_PAIR_UNAVAILABLE }
-                    : { "op" => PHONE_PAIR_COMMIT, "commit" => pairing.start() };
+                    ? { PHONE_FIELD_OPERATION => PHONE_PAIR_UNAVAILABLE }
+                    : {
+                          PHONE_FIELD_OPERATION => PHONE_PAIR_COMMIT,
+                          PHONE_FIELD_COMMITMENT => pairing.start()
+                      };
             } else if (PHONE_PAIR_KEY.equals(request.operation)) {
                 return pairing == null
-                    ? { "op" => PHONE_PAIR_UNAVAILABLE }
+                    ? { PHONE_FIELD_OPERATION => PHONE_PAIR_UNAVAILABLE }
                     : pairing.receive(request.key);
             } else if (PHONE_NEXT.equals(request.operation)) {
                 return offer();
@@ -101,11 +112,11 @@ module PhoneSync {
         } catch (e) {
             Log.warn("Handle phone sync request", e);
         }
-        return { "op" => PHONE_ERROR };
+        return { PHONE_FIELD_OPERATION => PHONE_ERROR };
     }
 
     function pong() as PhoneResponse {
-        return { "op" => PHONE_PONG, "e2e" => 1 };
+        return { PHONE_FIELD_OPERATION => PHONE_PONG, PHONE_FIELD_ENCRYPTED => 1 };
     }
 
     function catalogue() as Lang.Array<Note> {
@@ -143,24 +154,24 @@ module PhoneSync {
                 continue;
             }
             return {
-                "op" => PHONE_OFFER,
-                "id" => note.id,
-                "bytes" => note.bytes,
-                "ext" => note.extension,
-                "created" => note.created
+                PHONE_FIELD_OPERATION => PHONE_OFFER,
+                PHONE_FIELD_NOTE_ID => note.id,
+                PHONE_FIELD_BYTES => note.bytes,
+                PHONE_FIELD_EXTENSION => note.extension,
+                PHONE_FIELD_CREATED => note.created
             };
         }
-        return { "op" => PHONE_EMPTY };
+        return { PHONE_FIELD_OPERATION => PHONE_EMPTY };
     }
 
     // The requested note or audio does not exist. "error" means the lookup itself failed.
     function missing(id as Lang.String?) as PhoneResponse {
-        return { "op" => PHONE_MISSING, "id" => id };
+        return { PHONE_FIELD_OPERATION => PHONE_MISSING, PHONE_FIELD_NOTE_ID => id };
     }
 
     // The phone must pair before it gets audio or marks a note as delivered.
     function locked(id as Lang.String?) as PhoneResponse {
-        return { "op" => PHONE_LOCKED, "id" => id };
+        return { PHONE_FIELD_OPERATION => PHONE_LOCKED, PHONE_FIELD_NOTE_ID => id };
     }
 
     function block(
@@ -182,11 +193,11 @@ module PhoneSync {
         }
         var box = PhoneCrypto.seal(keys, note.id, note.bytes, offset, data);
         return {
-            "op" => PHONE_BLOCK,
-            "id" => id,
-            "offset" => offset,
-            "data" => box.data,
-            "mac" => box.mac
+            PHONE_FIELD_OPERATION => PHONE_BLOCK,
+            PHONE_FIELD_NOTE_ID => id,
+            PHONE_FIELD_OFFSET => offset,
+            PHONE_FIELD_AUDIO => box.data,
+            PHONE_FIELD_MAC => box.mac
         };
     }
 
@@ -204,7 +215,7 @@ module PhoneSync {
             return missing(id);
         }
         NoteStorage.savePhoneReceipt(note.id);
-        return { "op" => PHONE_CONFIRMED, "id" => note.id };
+        return { PHONE_FIELD_OPERATION => PHONE_CONFIRMED, PHONE_FIELD_NOTE_ID => note.id };
     }
 
     function readBlock(
@@ -237,7 +248,7 @@ module PhoneSync {
 (:companion)
 module PhoneStatus {
     function text(response as PhoneResponse, items as Lang.Array<Note>) as Lang.String? {
-        var op = response["op"];
+        var op = response[PHONE_FIELD_OPERATION];
         if (PHONE_PONG.equals(op)) {
             return "Phone connected";
         }
@@ -256,11 +267,11 @@ module PhoneStatus {
         if (PHONE_PAIR_COMMIT.equals(op)) {
             return "Pairing with phone";
         }
-        var offset = response["offset"];
+        var offset = response[PHONE_FIELD_OFFSET];
         if (PHONE_BLOCK.equals(op) && offset instanceof Lang.Number) {
             for (var i = 0; i < items.size(); i++) {
                 var note = items[i];
-                if (note.bytes > 0 && note.id.equals(response["id"])) {
+                if (note.bytes > 0 && note.id.equals(response[PHONE_FIELD_NOTE_ID])) {
                     return "To phone " + (offset * 100) / note.bytes + "%";
                 }
             }
