@@ -13,22 +13,30 @@ import Toybox.WatchUi;
 
 (:background)
 class VoicenotesApp extends Application.AppBase {
-    var notes as Notes? = null;
-    var recorder as Recorder? = null;
-    var upload as Upload? = null;
-    var browsingNotes = false;
-    var timer;
-    var player = null;
-    var phoneMessage = "";
-    var phoneSyncActive = false;
-    var pairing = null;
+    // The view initializes these before foreground callbacks can run.
+    (:initialized)
+    var notes as Notes;
+    (:initialized)
+    var recorder as Recorder;
+    (:initialized)
+    var upload as Upload;
+    var browsingNotes as Lang.Boolean = false;
+    var timer as Timer.Timer? = null;
+    var player as NoteAudio? = null;
+    var phoneMessage as Lang.String = "";
+    var phoneSyncActive as Lang.Boolean = false;
+    (:companion)
+    var pairing as PhonePairing? = null;
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
-    var autoStartPending = false;
+    var autoStartPending as Lang.Boolean = false;
     function initialize() {
         AppBase.initialize();
     }
-    function getInitialView() {
+    // This class also provides the service delegate. Garmin checks its foreground methods
+    // as background methods unless the scope check is disabled on those methods.
+    (:typecheck(disableBackgroundCheck))
+    function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
         Background.deleteTemporalEvent();
         Background.deletePhoneAppMessageEvent();
         notes = new Notes();
@@ -45,11 +53,11 @@ class VoicenotesApp extends Application.AppBase {
         if (self has :saveDemoNote) {
             recorder.message = "START saves sample";
         } else {
-            autoStartPending = Application.Properties.getValue("autoRecord") == true;
+            autoStartPending = (true).equals(Application.Properties.getValue("autoRecord"));
         }
         return [new HomeView(self), new HomeDelegate(self)];
     }
-    (:companion)
+    (:companion, :typecheck(disableBackgroundCheck))
     function startPhoneSync() as Void {
         phoneSyncActive = PhoneSync.enabled();
         if (!phoneSyncActive) {
@@ -72,7 +80,7 @@ class VoicenotesApp extends Application.AppBase {
             showPhoneStatus(ok ? "Phone: link OK" : "Phone: link failed");
         }
     }
-    (:companion)
+    (:companion, :typecheck(disableBackgroundCheck))
     function showPhoneStatus(text as Lang.String) as Void {
         if (isIdle()) {
             // An old upload result would otherwise hide the phone status.
@@ -83,7 +91,7 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:companion)
     function stopPhoneSync() as Void {
-        if (PhoneSync.enabled() && Application.Properties.getValue("backgroundPhoneSync") == true) {
+        if (PhoneSync.enabled() && (true).equals(Application.Properties.getValue("backgroundPhoneSync"))) {
             Background.registerForPhoneAppMessageEvent();
         }
     }
@@ -98,7 +106,7 @@ class VoicenotesApp extends Application.AppBase {
             phoneSyncActive = false;
         }
     }
-    (:companion)
+    (:companion, :typecheck(disableBackgroundCheck))
     function onPhoneMessage(message as Communications.PhoneAppMessage) as Void {
         var request = message.data;
         if (!(request instanceof Lang.Dictionary)) {
@@ -120,9 +128,13 @@ class VoicenotesApp extends Application.AppBase {
             showPhoneStatus("Phone sync failed");
         }
     }
-    (:companion)
+    (:companion, :typecheck(disableBackgroundCheck))
     function showPairingCode() as Void {
-        var code = (pairing as PhonePairing).code();
+        var current = pairing;
+        if (current == null) {
+            return;
+        }
+        var code = current.code();
         if (code == null) {
             return;
         }
@@ -130,21 +142,25 @@ class VoicenotesApp extends Application.AppBase {
             new WatchUi.Confirmation(
                 "Pair with phone?\nCode " + code.substring(0, 3) + " " + code.substring(3, 6)
             ),
-            new PairingDelegate(self, (pairing as PhonePairing).attempt),
+            new PairingDelegate(self, current.attempt),
             WatchUi.SLIDE_UP
         );
     }
     (:companion)
     function pairingAnswered(accepted as Lang.Boolean, attempt as Lang.Number) as Void {
-        var stored = (pairing as PhonePairing).finish(accepted, attempt);
+        var current = pairing;
+        if (current == null) {
+            return;
+        }
+        var stored = current.finish(accepted, attempt);
         if (stored) {
             showPhoneStatus("Phone paired");
         } else if (!accepted) {
             showPhoneStatus("Pairing cancelled");
         }
     }
-    (:companion)
-    function syncNow() {
+    (:companion, :typecheck(disableBackgroundCheck))
+    function syncNow() as Void {
         try {
             Communications.transmit({ "v" => 1, "op" => "sync" }, null, new PhoneReply(null));
             phoneMessage = "Open Android inbox";
@@ -152,8 +168,8 @@ class VoicenotesApp extends Application.AppBase {
             phoneMessage = "Phone unavailable";
         }
     }
-    (:simulatorFixture)
-    function saveDemoNote() {
+    (:simulatorFixture, :typecheck(disableBackgroundCheck))
+    function saveDemoNote() as Void {
         try {
             (new DemoFixture()).save(notes);
             phoneMessage = "Sample saved";
@@ -161,18 +177,23 @@ class VoicenotesApp extends Application.AppBase {
             phoneMessage = "Could not save sample";
         }
     }
-    (:simulatorTest)
+    (:simulatorTest, :typecheck(disableBackgroundCheck))
     function startSimulatorTest() as Void {
         simulatorTest = new SimulatorTest(notes);
     }
-    (:simulatorTest)
+    (:simulatorTest, :typecheck(disableBackgroundCheck))
     function tickSimulatorTest() as Void {
-        simulatorTest.tick(notes);
+        if (simulatorTest != null) {
+            simulatorTest.tick(notes);
+        }
     }
-    (:simulatorTest)
+    (:simulatorTest, :typecheck(disableBackgroundCheck))
     function stopSimulatorTest() as Void {
-        simulatorTest.stop();
+        if (simulatorTest != null) {
+            simulatorTest.stop();
+        }
     }
+    (:typecheck(disableBackgroundCheck))
     function tick() as Void {
         if (self has :tickSimulatorTest) {
             tickSimulatorTest();
@@ -189,8 +210,9 @@ class VoicenotesApp extends Application.AppBase {
         }
         WatchUi.requestUpdate();
     }
-    function onStop(state) {
-        if (recorder == null) {
+    (:typecheck(disableBackgroundCheck))
+    function onStop(state as Lang.Dictionary?) as Void {
+        if (timer == null) {
             return;
         }
         timer.stop();
@@ -213,15 +235,16 @@ class VoicenotesApp extends Application.AppBase {
             WatchUi.requestUpdate();
         }
     }
-    function getServiceDelegate() {
+    function getServiceDelegate() as [System.ServiceDelegate] {
         return [new BackgroundUpload()];
     }
-    function onBackgroundData(data) as Void {
-        if (notes != null) {
+    function onBackgroundData(data as Application.PersistableType) as Void {
+        if (timer != null) {
             WatchUi.requestUpdate();
         }
     }
-    function play(note) {
+    (:typecheck(disableBackgroundCheck))
+    function play(note as Note) as Void {
         if (recorder.active || upload.busy) {
             return;
         }
@@ -237,6 +260,7 @@ class VoicenotesApp extends Application.AppBase {
             recorder.message = "Playback unavailable";
         }
     }
+    (:typecheck(disableBackgroundCheck))
     function playbackState(state as Audio.Output.PlaybackState) as Void {
         if (state == Audio.Output.PLAYBACK_STOPPED || state == Audio.Output.PLAYBACK_ERROR) {
             player = null;
@@ -245,11 +269,13 @@ class VoicenotesApp extends Application.AppBase {
         }
         WatchUi.requestUpdate();
     }
-    function stopPlayback() {
+    (:typecheck(disableBackgroundCheck))
+    function stopPlayback() as Void {
         Audio.Output.stop();
         player = null;
     }
-    function isIdle() {
+    (:typecheck(disableBackgroundCheck))
+    function isIdle() as Lang.Boolean {
         return (
             !recorder.active &&
             recorder.startTimer == null &&
@@ -258,7 +284,8 @@ class VoicenotesApp extends Application.AppBase {
             !upload.busy
         );
     }
-    function autoStart() {
+    (:typecheck(disableBackgroundCheck))
+    function autoStart() as Void {
         if (!autoStartPending) {
             return;
         }
@@ -268,14 +295,15 @@ class VoicenotesApp extends Application.AppBase {
             recorder.start();
         }
     }
-    function showSettings() {
+    (:typecheck(disableBackgroundCheck))
+    function showSettings() as Void {
         var menu = new WatchUi.Menu2({ :title => "Settings" });
         menu.addItem(
             new WatchUi.ToggleMenuItem(
                 "Auto-record",
                 "Start when app opens",
                 "autoRecord",
-                Application.Properties.getValue("autoRecord") == true,
+                (true).equals(Application.Properties.getValue("autoRecord")),
                 null
             )
         );
@@ -292,7 +320,7 @@ class VoicenotesApp extends Application.AppBase {
                 "Warn before end",
                 "Vibrate 10 s before limit",
                 "warnBeforeEnd",
-                Application.Properties.getValue("warnBeforeEnd") != false,
+                !(false).equals(Application.Properties.getValue("warnBeforeEnd")),
                 null
             )
         );
@@ -309,14 +337,15 @@ class VoicenotesApp extends Application.AppBase {
         }
         WatchUi.pushView(menu, new SettingsDelegate(self), WatchUi.SLIDE_UP);
     }
-    function addSettingToggle(menu, label, key, enabledByDefault) {
+    (:typecheck(disableBackgroundCheck))
+    function addSettingToggle(menu as WatchUi.Menu2, label as Lang.String, key as Lang.String, enabledByDefault as Lang.Boolean) as Void {
         var value = Application.Properties.getValue(key);
         menu.addItem(
             new WatchUi.ToggleMenuItem(
                 label,
                 null,
                 key,
-                enabledByDefault ? value != false : value == true,
+                value instanceof Lang.Boolean ? value : enabledByDefault,
                 null
             )
         );
@@ -326,7 +355,7 @@ class VoicenotesApp extends Application.AppBase {
         var value = Application.Properties.getValue("maxSeconds");
         return value instanceof Lang.Number && value > 0 ? value : 0;
     }
-    function lengthLabel(seconds) as Lang.String {
+    function lengthLabel(seconds as Lang.Number) as Lang.String {
         if (seconds <= 0) {
             return "No limit";
         }
@@ -335,7 +364,8 @@ class VoicenotesApp extends Application.AppBase {
         }
         return seconds / 60 + " min";
     }
-    function showLengths(parent as WatchUi.MenuItem) {
+    (:typecheck(disableBackgroundCheck))
+    function showLengths(parent as WatchUi.MenuItem) as Void {
         var menu = new WatchUi.Menu2({
             :title => "Max length",
             :focus => LENGTHS.indexOf(maxSeconds()) < 0 ? 0 : LENGTHS.indexOf(maxSeconds())
@@ -345,7 +375,8 @@ class VoicenotesApp extends Application.AppBase {
         }
         WatchUi.pushView(menu, new LengthDelegate(self, parent), WatchUi.SLIDE_UP);
     }
-    function toggle() {
+    (:typecheck(disableBackgroundCheck))
+    function toggle() as Void {
         if (player != null) {
             stopPlayback();
             return;
@@ -360,7 +391,8 @@ class VoicenotesApp extends Application.AppBase {
             recorder.start();
         }
     }
-    function showNotes() {
+    (:typecheck(disableBackgroundCheck))
+    function showNotes() as Void {
         if (!isIdle()) {
             return;
         }
@@ -373,16 +405,16 @@ class VoicenotesApp extends Application.AppBase {
         }
         var hasNotes = false;
         for (var i = notes.items.size() - 1; i >= 0; i--) {
-            var n = notes.items[i] as Lang.Dictionary;
-            if ("deleting".equals(n["state"])) {
+            var n = notes.items[i];
+            if ("deleting".equals(n.state)) {
                 continue;
             }
             hasNotes = true;
             menu.addItem(
                 new WatchUi.MenuItem(
                     noteTitle(n),
-                    noteStatus(n) + " · " + n["seconds"] + "s",
-                    n["id"],
+                    noteStatus(n) + " · " + n.seconds + "s",
+                    n.id,
                     null
                 )
             );
@@ -394,8 +426,8 @@ class VoicenotesApp extends Application.AppBase {
         browsingNotes = true;
         WatchUi.pushView(menu, new NotesDelegate(self, menu), WatchUi.SLIDE_UP);
     }
-    function noteTitle(n as Lang.Dictionary) as Lang.String {
-        var date = Gregorian.info(new Time.Moment(n["created"]), Time.FORMAT_SHORT);
+    function noteTitle(n as Note) as Lang.String {
+        var date = Gregorian.info(new Time.Moment(n.created), Time.FORMAT_SHORT);
         return (
             date.day +
             "/" +
@@ -406,22 +438,24 @@ class VoicenotesApp extends Application.AppBase {
             date.min.format("%02d")
         );
     }
-    function noteStatus(n as Lang.Dictionary) as Lang.String {
+    (:typecheck(disableBackgroundCheck))
+    function noteStatus(n as Note) as Lang.String {
         var status = upload.status(n);
         if (
             status.equals("On watch") &&
             self has :syncNow &&
-            Application.Storage.getValue("phone:" + n["id"]) == true
+            (true).equals(Application.Storage.getValue("phone:" + n.id))
         ) {
             status = "On phone";
         }
-        if (n["state"] == "interrupted" && n["bytes"] > 0) {
+        if (n.state == "interrupted" && n.bytes > 0) {
             return "Partial / " + status;
         }
         return status;
     }
     // depth: views to pop, including the confirmation
-    function confirmDelete(note as Lang.Dictionary, list as WatchUi.Menu2, depth as Lang.Number) {
+    (:typecheck(disableBackgroundCheck))
+    function confirmDelete(note as Note, list as WatchUi.Menu2, depth as Lang.Number) as Void {
         if (upload.busy || recorder.active) {
             return;
         }
@@ -437,16 +471,16 @@ class VoicenotesApp extends Application.AppBase {
 
 class HomeView extends WatchUi.View {
     var app as VoicenotesApp;
-    var startButton as Lang.Array;
-    function initialize(owner) {
+    var startButton as Lang.Array<Lang.Number>;
+    function initialize(owner as VoicenotesApp) {
         View.initialize();
         app = owner;
-        startButton = WatchUi.loadResource(Rez.JsonData.StartButton) as Lang.Array;
+        startButton = WatchUi.loadResource(Rez.JsonData.StartButton) as Lang.Array<Lang.Number>;
     }
-    function onShow() {
+    function onShow() as Void {
         app.autoStart();
     }
-    function onUpdate(dc) {
+    function onUpdate(dc as Graphics.Dc) as Void {
         var w = dc.getWidth();
         var h = dc.getHeight();
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
@@ -506,9 +540,10 @@ class HomeView extends WatchUi.View {
         }
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         var status = app.notes.items.size() + " notes";
-        if (app.recorder.active) {
+        var current = app.recorder.note;
+        if (app.recorder.active && current != null) {
             status =
-                app.recorder.note["seconds"] +
+                current.seconds +
                 (app.recorder.limit > 0 ? " / " + app.recorder.limit + " s" : " seconds");
         }
         dc.drawText(w / 2, h * 0.59, Graphics.FONT_SMALL, status, Graphics.TEXT_JUSTIFY_CENTER);
@@ -529,7 +564,7 @@ class HomeView extends WatchUi.View {
             }
         }
     }
-    function statusMessage() {
+    function statusMessage() as Lang.String {
         if (
             !app.recorder.active &&
             app.recorder.startTimer == null &&
@@ -542,7 +577,7 @@ class HomeView extends WatchUi.View {
         }
         return app.recorder.message;
     }
-    function drawButtonHint(dc) {
+    function drawButtonHint(dc as Graphics.Dc) as Void {
         var centerX = dc.getWidth() / 2.0;
         var centerY = dc.getHeight() / 2.0;
         var angle;
@@ -607,12 +642,12 @@ class HomeView extends WatchUi.View {
     }
 }
 class HomeDelegate extends WatchUi.BehaviorDelegate {
-    var app;
-    function initialize(owner) {
+    var app as VoicenotesApp;
+    function initialize(owner as VoicenotesApp) {
         BehaviorDelegate.initialize();
         app = owner;
     }
-    function onSelect() {
+    function onSelect() as Lang.Boolean {
         if (app has :saveDemoNote) {
             app.saveDemoNote();
         } else {
@@ -620,15 +655,15 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
         }
         return true;
     }
-    function onMenu() {
+    function onMenu() as Lang.Boolean {
         app.showNotes();
         return true;
     }
-    function onNextPage() {
+    function onNextPage() as Lang.Boolean {
         app.showNotes();
         return true;
     }
-    function onTap(event) {
+    function onTap(event as WatchUi.ClickEvent) as Lang.Boolean {
         var point = event.getCoordinates();
         var height = System.getDeviceSettings().screenHeight;
         if (app.recorder.awaitingDecision) {
@@ -644,7 +679,7 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
         }
         return true;
     }
-    function onBack() {
+    function onBack() as Lang.Boolean {
         if (app.recorder.awaitingDecision) {
             app.recorder.resolveDraft(false);
             return true;
@@ -661,33 +696,38 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
     }
 }
 class LengthDelegate extends WatchUi.Menu2InputDelegate {
-    var app;
-    var parent;
-    function initialize(owner, item) {
+    var app as VoicenotesApp;
+    var parent as WatchUi.MenuItem;
+    function initialize(owner as VoicenotesApp, item as WatchUi.MenuItem) {
         Menu2InputDelegate.initialize();
         app = owner;
         parent = item;
     }
-    function onSelect(item) {
-        Application.Properties.setValue("maxSeconds", item.getId() as Lang.Number);
-        parent.setSubLabel(app.lengthLabel(item.getId()));
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var seconds = item.getId();
+        if (!(seconds instanceof Lang.Number)) {
+            return;
+        }
+        Application.Properties.setValue("maxSeconds", seconds);
+        parent.setSubLabel(app.lengthLabel(seconds));
         WatchUi.popView(WatchUi.SLIDE_DOWN);
     }
 }
 class SettingsDelegate extends WatchUi.Menu2InputDelegate {
-    var app;
-    function initialize(owner) {
+    var app as VoicenotesApp;
+    function initialize(owner as VoicenotesApp) {
         Menu2InputDelegate.initialize();
         app = owner;
     }
-    function onSelect(item) {
-        if (item.getId().equals("maxSeconds")) {
-            app.showLengths(item as WatchUi.MenuItem);
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var key = item.getId();
+        if ("maxSeconds".equals(key)) {
+            app.showLengths(item);
             return;
         }
-        if (item instanceof WatchUi.ToggleMenuItem) {
-            Application.Properties.setValue(item.getId() as Lang.String, item.isEnabled());
-            if (item.getId().equals("phoneSync") && app has :phoneSyncChanged) {
+        if (item instanceof WatchUi.ToggleMenuItem && key instanceof Lang.String) {
+            Application.Properties.setValue(key, item.isEnabled());
+            if ("phoneSync".equals(key) && app has :phoneSyncChanged) {
                 app.phoneSyncChanged();
             }
         }
@@ -696,36 +736,36 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
 class NotesDelegate extends WatchUi.Menu2InputDelegate {
     var app as VoicenotesApp;
     var list as WatchUi.Menu2;
-    function initialize(owner, menu) {
+    function initialize(owner as VoicenotesApp, menu as WatchUi.Menu2) {
         Menu2InputDelegate.initialize();
         app = owner;
         list = menu;
     }
-    function onBack() {
+    function onBack() as Void {
         app.browsingNotes = false;
         WatchUi.popView(WatchUi.SLIDE_DOWN);
     }
-    function onSelect(item) {
+    function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
-        if (id.equals("sync") && app has :syncNow) {
+        if ("sync".equals(id) && app has :syncNow) {
             app.syncNow();
             app.browsingNotes = false;
             WatchUi.popView(WatchUi.SLIDE_DOWN);
             return;
         }
-        if (id.equals("sample") && app has :saveDemoNote) {
+        if ("sample".equals(id) && app has :saveDemoNote) {
             app.saveDemoNote();
             app.browsingNotes = false;
             WatchUi.popView(WatchUi.SLIDE_DOWN);
             return;
         }
-        if (id.equals("settings")) {
+        if ("settings".equals(id)) {
             app.showSettings();
             return;
         }
         for (var i = 0; i < app.notes.items.size(); i++) {
-            var note = app.notes.items[i] as Lang.Dictionary;
-            if (note["id"].equals(id)) {
+            var note = app.notes.items[i];
+            if (note.id.equals(id)) {
                 WatchUi.pushView(
                     new NoteView(app, note),
                     new NoteDelegate(app, note, list),
@@ -739,13 +779,13 @@ class NotesDelegate extends WatchUi.Menu2InputDelegate {
 
 class NoteView extends WatchUi.View {
     var app as VoicenotesApp;
-    var note as Lang.Dictionary;
-    function initialize(owner, selected) {
+    var note as Note;
+    function initialize(owner as VoicenotesApp, selected as Note) {
         View.initialize();
         app = owner;
         note = selected;
     }
-    function onUpdate(dc) {
+    function onUpdate(dc as Graphics.Dc) as Void {
         var w = dc.getWidth();
         var h = dc.getHeight();
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
@@ -761,7 +801,7 @@ class NoteView extends WatchUi.View {
             w / 2,
             h * 0.27,
             Graphics.FONT_XTINY,
-            app.noteStatus(note) + " · " + note["seconds"] + "s",
+            app.noteStatus(note) + " · " + note.seconds + "s",
             Graphics.TEXT_JUSTIFY_CENTER
         );
         var playing = app.player != null;
@@ -790,16 +830,16 @@ class NoteView extends WatchUi.View {
     }
 }
 class NoteDelegate extends WatchUi.BehaviorDelegate {
-    var app;
-    var note;
-    var list;
-    function initialize(owner, selected, menu) {
+    var app as VoicenotesApp;
+    var note as Note;
+    var list as WatchUi.Menu2;
+    function initialize(owner as VoicenotesApp, selected as Note, menu as WatchUi.Menu2) {
         BehaviorDelegate.initialize();
         app = owner;
         note = selected;
         list = menu;
     }
-    function togglePlay() {
+    function togglePlay() as Void {
         if (app.player != null) {
             app.stopPlayback();
         } else if (!app.upload.busy) {
@@ -808,36 +848,36 @@ class NoteDelegate extends WatchUi.BehaviorDelegate {
         }
         WatchUi.requestUpdate();
     }
-    function onSelect() {
+    function onSelect() as Lang.Boolean {
         togglePlay();
         return true;
     }
-    function onTap(event) {
+    function onTap(event as WatchUi.ClickEvent) as Lang.Boolean {
         togglePlay();
         return true;
     }
-    function onSwipe(event) {
+    function onSwipe(event as WatchUi.SwipeEvent) as Lang.Boolean {
         if (event.getDirection() == WatchUi.SWIPE_LEFT) {
             app.confirmDelete(note, list, 2);
             return true;
         }
         return false;
     }
-    function onMenu() {
+    function onMenu() as Lang.Boolean {
         showActions();
         return true;
     }
-    function onNextPage() {
+    function onNextPage() as Lang.Boolean {
         showActions();
         return true;
     }
-    function onBack() {
+    function onBack() as Lang.Boolean {
         if (app.player != null) {
             app.stopPlayback();
         }
         return false;
     }
-    function showActions() {
+    function showActions() as Void {
         if (app.recorder.active) {
             return;
         }
@@ -851,29 +891,29 @@ class NoteDelegate extends WatchUi.BehaviorDelegate {
     }
 }
 class ActionsDelegate extends WatchUi.Menu2InputDelegate {
-    var app;
-    var note;
-    var list;
-    function initialize(owner, selected, menu) {
+    var app as VoicenotesApp;
+    var note as Note;
+    var list as WatchUi.Menu2;
+    function initialize(owner as VoicenotesApp, selected as Note, menu as WatchUi.Menu2) {
         Menu2InputDelegate.initialize();
         app = owner;
         note = selected;
         list = menu;
     }
-    function onSelect(item) {
+    function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
-        if (id.equals("delete")) {
+        if ("delete".equals(id)) {
             app.confirmDelete(note, list, 3);
             return;
         }
-        if (id.equals("play")) {
+        if ("play".equals(id)) {
             if (app.player != null) {
                 app.stopPlayback();
             } else if (!app.upload.busy) {
                 app.play(note);
             }
         }
-        if (id.equals("resync") && !app.upload.busy && app.player == null) {
+        if ("resync".equals(id) && !app.upload.busy && app.player == null) {
             try {
                 app.upload.resync(note);
             } catch (e) {
@@ -885,18 +925,18 @@ class ActionsDelegate extends WatchUi.Menu2InputDelegate {
 }
 class DeleteDelegate extends WatchUi.Menu2InputDelegate {
     var app as VoicenotesApp;
-    var note as Lang.Dictionary;
+    var note as Note;
     var list as WatchUi.Menu2;
     var depth as Lang.Number;
-    function initialize(owner, selected, menu, count) {
+    function initialize(owner as VoicenotesApp, selected as Note, menu as WatchUi.Menu2, count as Lang.Number) {
         Menu2InputDelegate.initialize();
         app = owner;
         note = selected;
         list = menu;
         depth = count;
     }
-    function onSelect(item) {
-        if (!item.getId().equals("confirm") || !app.isIdle()) {
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        if (!"confirm".equals(item.getId()) || !app.isIdle()) {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
             return;
         }
@@ -905,7 +945,7 @@ class DeleteDelegate extends WatchUi.Menu2InputDelegate {
             app.notes.remove(note);
             app.upload.message = "";
             app.recorder.message = "Deleted";
-            var index = list.findItemById(note["id"]);
+            var index = list.findItemById(note.id);
             if (index >= 0) {
                 list.deleteItem(index);
             }

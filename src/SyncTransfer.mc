@@ -4,6 +4,24 @@ import Toybox.Lang;
 import Toybox.System;
 
 (:background)
+typedef StoredSyncState as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>;
+
+(:background)
+class SyncProgress {
+    var url as Lang.String;
+    var cursor as Lang.Number;
+    var manual as Lang.Boolean;
+    var revision as Lang.Number;
+
+    function initialize(url as Lang.String, cursor as Lang.Number, manual as Lang.Boolean, revision as Lang.Number) {
+        self.url = url;
+        self.cursor = cursor;
+        self.manual = manual;
+        self.revision = revision;
+    }
+}
+
+(:background)
 module SyncTargets {
     const COUNT = 3;
     const LEGACY_URL = "sync:legacyUrl";
@@ -15,41 +33,45 @@ module SyncTargets {
         if (
             !(url instanceof Lang.String) ||
             url.length() < 9 ||
-            !url.substring(0, 8).equals("https://") ||
+            !"https://".equals(url.substring(0, 8)) ||
             url.find("?") != null ||
             url.find("#") != null ||
             url.find("@") != null ||
             url.find(" ") != null ||
-            url.substring(8, 9).equals("/") ||
+            "/".equals(url.substring(8, 9)) ||
             !(token instanceof Lang.String) ||
             token.length() == 0
         ) {
             return null;
         }
-        while (url.length() > 8 && url.substring(url.length() - 1, url.length()).equals("/")) {
-            url = url.substring(0, url.length() - 1);
+        while (url.length() > 8 && "/".equals(url.substring(url.length() - 1, url.length()))) {
+            var trimmed = url.substring(0, url.length() - 1);
+            if (trimmed == null) {
+                return null;
+            }
+            url = trimmed;
         }
         return url.length() > 8 ? [url, token] : null;
     }
 
-    function bindLegacy() {
+    function bindLegacy() as Void {
         if (Application.Storage.getValue(LEGACY_URL) == null) {
-            var primary = get(0) as Lang.Array<Lang.String>?;
+            var primary = get(0);
             Application.Storage.setValue(LEGACY_URL, primary == null ? "" : primary[0]);
         }
     }
 
-    function key(note as Lang.Dictionary) as Lang.String {
-        return "sync:" + note["id"];
+    function key(note as Note) as Lang.String {
+        return "sync:" + note.id;
     }
 
-    function read(note as Lang.Dictionary) as Lang.Dictionary {
+    function read(note as Note) as StoredSyncState {
         var state = Application.Storage.getValue(key(note));
-        return state == null ? {} : state as Lang.Dictionary;
+        return state instanceof Lang.Dictionary ? state : {};
     }
 
-    function hasPending(items as Lang.Array<Lang.Dictionary>) as Lang.Boolean {
-        var auto = Application.Properties.getValue("autoUpload") == true;
+    function hasPending(items as Lang.Array<Note>) as Lang.Boolean {
+        var auto = (true).equals(Application.Properties.getValue("autoUpload"));
         for (var slot = 0; slot < COUNT; slot++) {
             var target = get(slot);
             if (target == null) {
@@ -58,14 +80,14 @@ module SyncTargets {
             for (var i = 0; i < items.size(); i++) {
                 var note = items[i];
                 if (
-                    note["bytes"] <= 0 ||
-                    "deleting".equals(note["state"]) ||
-                    "draft".equals(note["state"])
+                    note.bytes <= 0 ||
+                    "deleting".equals(note.state) ||
+                    "draft".equals(note.state)
                 ) {
                     continue;
                 }
                 var entry = progress(note, read(note), slot, target[0]);
-                if (entry[1] != -1 && (auto || entry[2])) {
+                if (entry.cursor != -1 && (auto || entry.manual)) {
                     return true;
                 }
             }
@@ -73,63 +95,78 @@ module SyncTargets {
         return false;
     }
 
-    // Store the URL, next chunk (-1 means complete), manual queue flag, and resync revision.
+    function readProgress(state as StoredSyncState, slot as Lang.Number) as SyncProgress? {
+        var entry = state[slot];
+        if (!(entry instanceof Lang.Array) || entry.size() != 4) {
+            return null;
+        }
+        var url = entry[0];
+        var cursor = entry[1];
+        var manual = entry[2];
+        var revision = entry[3];
+        if (url instanceof Lang.String && cursor instanceof Lang.Number &&
+            manual instanceof Lang.Boolean && revision instanceof Lang.Number) {
+            return new SyncProgress(url, cursor, manual, revision);
+        }
+        return null;
+    }
+
     function progress(
-        note as Lang.Dictionary,
-        state as Lang.Dictionary,
+        note as Note,
+        state as StoredSyncState,
         slot as Lang.Number,
         url as Lang.String
-    ) as Lang.Array {
-        var entry = state[slot] as Lang.Array?;
-        if (entry != null && entry[0].equals(url)) {
+    ) as SyncProgress {
+        var entry = readProgress(state, slot);
+        if (entry != null && entry.url.equals(url)) {
             return entry;
         }
         if (entry == null && slot == 0 && url.equals(Application.Storage.getValue(LEGACY_URL))) {
             if (
-                note["uploaded"] == true ||
-                Application.Storage.getValue("sent:" + note["id"]) == true
+                note.uploaded == true ||
+                (true).equals(Application.Storage.getValue("sent:" + note.id))
             ) {
-                return [url, -1, false, 0];
+                return new SyncProgress(url, -1, false, 0);
             }
-            var cursor = Application.Storage.getValue("upload:" + note["id"]);
-            if (cursor != null && cursor >= 0 && cursor <= note["chunks"]) {
-                return [url, cursor, false, 0];
+            var cursor = Application.Storage.getValue("upload:" + note.id);
+            if (cursor instanceof Lang.Number && cursor >= 0 && cursor <= note.chunks) {
+                return new SyncProgress(url, cursor, false, 0);
             }
         }
-        return [url, 0, false, 0];
+        return new SyncProgress(url, 0, false, 0);
     }
 }
 
 (:background)
 class SyncTransfer {
-    var note as Lang.Dictionary;
+    var note as Note;
     var slot as Lang.Number;
     var target as Lang.Array<Lang.String>;
-    var cursor;
-    var manual;
-    var revision;
-    var deadline;
-    var finished;
+    var cursor as Lang.Number;
+    var manual as Lang.Boolean;
+    var revision as Lang.Number;
+    var deadline as Lang.Number?;
+    var finished as Method(error as Lang.String?) as Void;
 
     function initialize(
-        selected as Lang.Dictionary,
+        selected as Note,
         destination as Lang.Number,
         settings as Lang.Array<Lang.String>,
-        progress as Lang.Array,
-        stopAt,
-        callback
+        progress as SyncProgress,
+        stopAt as Lang.Number?,
+        callback as Method(error as Lang.String?) as Void
     ) {
         note = selected;
         slot = destination;
         target = settings;
-        cursor = progress[1];
-        manual = progress[2];
-        revision = progress[3];
+        cursor = progress.cursor;
+        manual = progress.manual;
+        revision = progress.revision;
         deadline = stopAt;
         finished = callback;
     }
 
-    function targetStillConfigured() {
+    function targetStillConfigured() as Lang.Boolean {
         var settings = SyncTargets.get(slot);
         return settings != null && target[0].equals(settings[0]) && target[1].equals(settings[1]);
     }
@@ -139,7 +176,7 @@ class SyncTransfer {
             finished.invoke(null);
             return;
         }
-        if (!manual && !Application.Properties.getValue("autoUpload")) {
+        if (!manual && !(true).equals(Application.Properties.getValue("autoUpload"))) {
             finished.invoke("Automatic sync is off");
             return;
         }
@@ -147,7 +184,7 @@ class SyncTransfer {
             finished.invoke("Settings changed");
             return;
         }
-        var path = "/api/notes/" + note["id"];
+        var path = "/api/notes/" + note.id;
         var options = {
             :method => Communications.HTTP_REQUEST_METHOD_PUT,
             :headers => {
@@ -157,8 +194,8 @@ class SyncTransfer {
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
         };
         var metadata = null;
-        if (cursor < note["chunks"]) {
-            var chunk = Application.Storage.getValue(note["id"] + ":" + cursor);
+        if (cursor < note.chunks) {
+            var chunk = Application.Storage.getValue(note.id + ":" + cursor);
             if (!(chunk instanceof Lang.ByteArray)) {
                 finished.invoke("Missing audio");
                 return;
@@ -173,14 +210,14 @@ class SyncTransfer {
             };
             path += "/complete";
             metadata = {
-                "id" => note["id"],
-                "created" => note["created"],
-                "seconds" => note["seconds"],
-                "state" => note["state"],
-                "chunks" => note["chunks"],
-                "bytes" => note["bytes"],
-                "extension" => note["extension"],
-                "format" => note["format"]
+                "id" => note.id,
+                "created" => note.created,
+                "seconds" => note.seconds,
+                "state" => note.state,
+                "chunks" => note.chunks,
+                "bytes" => note.bytes,
+                "extension" => note.extension,
+                "format" => note.format
             };
         }
         try {
@@ -203,20 +240,21 @@ class SyncTransfer {
         }
     }
 
-    function acknowledge(code as Lang.Number, data as Communications.ContentType?) {
+    function acknowledge(code as Lang.Number, data as Communications.ContentType?) as Lang.String? {
         var error = null;
         try {
             // Re-read state to preserve other targets' progress. A deleted recording has no first chunk.
-            if (Application.Storage.getValue(note["id"] + ":0") == null) {
+            if (Application.Storage.getValue(note.id + ":0") == null) {
                 return "Recording deleted";
             }
             var state = SyncTargets.read(note);
             var progress = SyncTargets.progress(note, state, slot, target[0]);
-            if (progress[1] != cursor || progress[2] != manual || progress[3] != revision) {
+            if (progress.cursor != cursor || progress.manual != manual || progress.revision != revision) {
                 return "Sync queue changed";
             }
-            if (code == 200 && data instanceof Lang.Dictionary && data["ok"] == true) {
-                var complete = cursor == note["chunks"];
+            var ok = data instanceof Lang.Dictionary ? data["ok"] : null;
+            if (code == 200 && ok instanceof Lang.Boolean && ok) {
+                var complete = cursor == note.chunks;
                 cursor = complete ? -1 : cursor + 1;
                 state[slot] = [target[0], cursor, !complete && manual, revision];
                 Application.Storage.setValue(SyncTargets.key(note), state);

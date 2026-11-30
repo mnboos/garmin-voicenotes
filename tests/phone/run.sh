@@ -15,7 +15,7 @@ base.resourcePath = $PWD/resources
 fenix847mm.resourcePath = \$(base.resourcePath);$PWD/launcher-icons/65;$PWD/resources-fenix8
 base.excludeAnnotations = simulatorFixture;simulatorTest
 JUNGLE
-"$sdk/bin/monkeyc" -f "$out/tests.jungle" -t -w -d "$device" \
+"$sdk/bin/monkeyc" -f "$out/tests.jungle" --typecheck 3 -t -w -d "$device" \
     -y "${DEVELOPER_KEY:-private/developer_key.der}" -o "$out/PhoneSync.prg"
 
 listening() { (exec 3<>/dev/tcp/127.0.0.1/1234) 2>/dev/null; }

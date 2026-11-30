@@ -5,12 +5,14 @@ param(
     [string]$SettingsFile,
     [string]$Device = 'fenix847mm',
     [ValidateSet('beta', 'release')][string]$Channel = 'release',
+    [ValidateSet('watch', 'phone')][string]$TestSuite,
     [Alias('Export')][switch]$Package,
     [switch]$Run,
     [switch]$PrintSdk
 )
 $ErrorActionPreference = 'Stop'
 if ($Package -and ($SettingsFile -or $Run)) { throw 'Do not combine -Package with personal settings or -Run.' }
+if ($TestSuite -and ($Package -or $SettingsFile)) { throw 'Test builds use isolated app IDs and default settings.' }
 if (-not $SdkPath) {
     $config = Join-Path $env:APPDATA 'Garmin/ConnectIQ/current-sdk.cfg'
     if (Test-Path -LiteralPath $config) { $SdkPath = (Get-Content -LiteralPath $config -Raw).Trim() }
@@ -23,6 +25,12 @@ if ($PrintSdk) { Write-Output $SdkPath; return }
 $manifest = Join-Path $PSScriptRoot 'manifest.xml'
 $application = ([xml](Get-Content -LiteralPath $manifest -Raw)).manifest.application
 $appId = if ($Channel -eq 'beta') { $env:GARMIN_BETA_APP_ID } else { $env:GARMIN_RELEASE_APP_ID }
+if ($TestSuite) {
+    $appId = @{
+        watch = 'a7d1403f75254653bdcb77526d23fa2b'
+        phone = '3f1c0e7a2b8d4c6e9a5f7b1d3c5e7a90'
+    }[$TestSuite]
+}
 if (!$appId -and $Channel -eq 'release') { $appId = $application.id }
 if ($appId -notmatch '\A[0-9a-fA-F]{32}\z') { throw "Set a 32-digit hexadecimal GARMIN_$($Channel.ToUpperInvariant())_APP_ID." }
 $strings = [xml](Get-Content -LiteralPath "$PSScriptRoot/resources/strings/strings.xml" -Raw)
@@ -67,12 +75,13 @@ if (-not (Test-Path -LiteralPath $DeveloperKey)) {
 }
 $jungle = Join-Path $PSScriptRoot 'monkey.jungle'
 if ($appId -ne $application.id) {
-    $channelManifest = Join-Path $private "manifest-$Channel.xml"
-    $channelJungle = Join-Path $private "manifest-$Channel.jungle"
+    $variant = if ($TestSuite) { "test-$TestSuite" } else { $Channel }
+    $channelManifest = Join-Path $private "manifest-$variant.xml"
+    $channelJungle = Join-Path $private "manifest-$variant.jungle"
     [xml]$channelXml = Get-Content -LiteralPath $manifest -Raw
     $channelXml.manifest.application.SetAttribute('id', $appId)
     $channelXml.Save($channelManifest)
-    "project.manifest = manifest-$Channel.xml" | Set-Content -LiteralPath $channelJungle -Encoding Ascii
+    "project.manifest = manifest-$variant.xml" | Set-Content -LiteralPath $channelJungle -Encoding Ascii
     $jungle = $channelJungle
 }
 $jungle = "$jungle;$PSScriptRoot/resources.jungle"
@@ -95,14 +104,35 @@ base.resourcePath = $root/private/resources
     $jungle = "$jungle;$personalJungle"
 }
 $artifactName = if ($Channel -eq 'beta') { 'Voicenotes-beta' } else { 'Voicenotes' }
+if ($TestSuite) {
+    $artifactName = "Voicenotes-test-$TestSuite"
+    $testJungle = Join-Path $private "$artifactName.jungle"
+    $root = $PSScriptRoot.Replace('\', '/')
+    $excluded = if ($TestSuite -eq 'watch') { 'companion;simulatorFixture;simulatorTest' } else { 'simulatorFixture;simulatorTest' }
+    @(
+        "base.sourcePath = $root/src;$root/tests/$TestSuite"
+        "base.excludeAnnotations = $excluded"
+    ) | Set-Content -LiteralPath $testJungle -Encoding Ascii
+    $jungle = "$jungle;$testJungle"
+}
 $extension = if ($Package) { 'iq' } else { 'prg' }
 $artifact = Join-Path $output "$artifactName.$extension"
-$arguments = @('-f', $jungle, '-o', $artifact, '-y', $DeveloperKey, '-w', '-r')
+$arguments = @('-f', $jungle, '-o', $artifact, '-y', $DeveloperKey, '--typecheck', '3', '-w')
+if ($TestSuite) { $arguments += '-t' } else { $arguments += '-r' }
 if ($Package) { $arguments += '-e' } else { $arguments += @('-d', $Device) }
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0) { throw "Connect IQ build failed ($LASTEXITCODE)." }
 Write-Output $artifact
 if ($Run) {
+    if ($TestSuite) {
+        $passed = $false
+        & "$SdkPath/bin/monkeydo.bat" $artifact $Device /t | ForEach-Object {
+            if ($_ -match '^PASSED\b') { $passed = $true }
+            Write-Output $_
+        }
+        if (!$passed) { throw 'Simulator tests did not pass.' }
+        return
+    }
     & "$SdkPath/bin/monkeydo.bat" $artifact $Device
     if ($LASTEXITCODE -ne 0) { throw "Simulator launch failed ($LASTEXITCODE)." }
 }

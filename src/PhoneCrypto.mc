@@ -3,6 +3,12 @@ import Toybox.Cryptography;
 import Toybox.Lang;
 import Toybox.StringUtil;
 
+(:background, :companion)
+typedef PhoneKeys as [Lang.String, Lang.ByteArray, Lang.ByteArray];
+
+(:background, :companion)
+typedef PairingCandidate as [PhoneKeys, Lang.String];
+
 // End-to-end encryption between the watch and the Android inbox. Garmin Connect only relays
 // ciphertext. The companion's src/sync/WatchCrypto.kt describes the protocol; both sides must
 // produce the same bytes, and tests/phone/PhoneSyncTest.mc checks a vector the phone shares.
@@ -13,34 +19,41 @@ module PhoneCrypto {
     const KEY_BYTES = 64;
 
     // [pairing ID, AES-256 key, HMAC key] once a phone is paired.
-    function keys() as Lang.Array? {
+    function keys() as PhoneKeys? {
         var stored = Application.Storage.getValue(STORE);
         if (stored instanceof Lang.Array && stored.size() == 3) {
-            return stored;
+            var id = stored[0];
+            var encryption = stored[1];
+            var authentication = stored[2];
+            if (id instanceof Lang.String && encryption instanceof Lang.ByteArray &&
+                authentication instanceof Lang.ByteArray) {
+                return [id, encryption, authentication];
+            }
         }
         return null;
     }
 
     function text(value as Lang.String) as Lang.ByteArray {
-        return (
-            StringUtil.convertEncodedString(value, {
-                :fromRepresentation => StringUtil.REPRESENTATION_STRING_PLAIN_TEXT,
-                :toRepresentation => StringUtil.REPRESENTATION_BYTE_ARRAY
-            }) as Lang.ByteArray
-        );
+        var bytes = StringUtil.convertEncodedString(value, {
+            :fromRepresentation => StringUtil.REPRESENTATION_STRING_PLAIN_TEXT,
+            :toRepresentation => StringUtil.REPRESENTATION_BYTE_ARRAY
+        });
+        if (!(bytes instanceof Lang.ByteArray)) {
+            throw new Lang.InvalidValueException("Could not encode text");
+        }
+        return bytes;
     }
 
-    function fromBase64(value) as Lang.ByteArray? {
-        if (!(value instanceof Lang.String)) {
+    function fromBase64(value as Lang.String?) as Lang.ByteArray? {
+        if (value == null) {
             return null;
         }
         try {
-            return (
-                StringUtil.convertEncodedString(value, {
-                    :fromRepresentation => StringUtil.REPRESENTATION_STRING_BASE64,
-                    :toRepresentation => StringUtil.REPRESENTATION_BYTE_ARRAY
-                }) as Lang.ByteArray
-            );
+            var bytes = StringUtil.convertEncodedString(value, {
+                :fromRepresentation => StringUtil.REPRESENTATION_STRING_BASE64,
+                :toRepresentation => StringUtil.REPRESENTATION_BYTE_ARRAY
+            });
+            return bytes instanceof Lang.ByteArray ? bytes : null;
         } catch (e) {
             return null;
         }
@@ -68,7 +81,7 @@ module PhoneCrypto {
         secret as Lang.ByteArray,
         phoneKey as Lang.ByteArray,
         watchKey as Lang.ByteArray
-    ) as Lang.Array {
+    ) as PairingCandidate {
         var root = hmac(secret, [text(LABEL), phoneKey, watchKey]);
         var id = StringUtil.convertEncodedString(hmac(root, [text("id")]).slice(0, 8), {
             :fromRepresentation => StringUtil.REPRESENTATION_BYTE_ARRAY,
@@ -76,18 +89,21 @@ module PhoneCrypto {
         });
         var c = hmac(root, [text("code")]);
         var number = ((c[0] & 0x7f) << 24) | (c[1] << 16) | (c[2] << 8) | c[3];
-        var keys = [id, hmac(root, [text("enc")]), hmac(root, [text("mac")])];
-        return [keys, (number % 1000000).format("%06d")];
+        if (!(id instanceof Lang.String)) {
+            throw new Lang.InvalidValueException("Invalid pairing ID");
+        }
+        return [[id, hmac(root, [text("enc")]), hmac(root, [text("mac")])],
+            (number % 1000000).format("%06d")];
     }
 
-    function watchTag(keys as Lang.Array) as Lang.ByteArray {
-        return hmac(keys[2] as Lang.ByteArray, [text("pair-watch")]);
+    function watchTag(keys as PhoneKeys) as Lang.ByteArray {
+        return hmac(keys[2], [text("pair-watch")]);
     }
 
     // AES-256-CBC with a random IV and PKCS#7 padding, then HMAC-SHA256 over the note, its size,
     // the offset, and IV plus ciphertext. Returns [IV and ciphertext, MAC].
     function seal(
-        keys as Lang.Array,
+        keys as PhoneKeys,
         id as Lang.String,
         size as Lang.Number,
         offset as Lang.Number,
@@ -103,22 +119,22 @@ module PhoneCrypto {
         var cipher = new Cryptography.Cipher({
             :algorithm => Cryptography.CIPHER_AES256,
             :mode => Cryptography.MODE_CBC,
-            :key => keys[1] as Lang.ByteArray,
+            :key => keys[1],
             :iv => iv
         });
         var sealed = iv.slice(0, null);
         sealed.addAll(cipher.encrypt(padded));
         var header = text("block\n" + id + "\n" + size + "\n" + offset + "\n");
-        return [sealed, hmac(keys[2] as Lang.ByteArray, [header, sealed])];
+        return [sealed, hmac(keys[2], [header, sealed])];
     }
 
     // Only the paired phone may mark a note as delivered.
-    function savedBy(keys as Lang.Array, id, bytes, mac) as Lang.Boolean {
+    function savedBy(keys as PhoneKeys, id as Lang.String?, bytes as Lang.Number?, mac as Lang.String?) as Lang.Boolean {
         var received = fromBase64(mac);
-        if (received == null || !(id instanceof Lang.String) || !(bytes instanceof Lang.Number)) {
+        if (received == null || id == null || bytes == null) {
             return false;
         }
-        var expected = hmac(keys[2] as Lang.ByteArray, [
+        var expected = hmac(keys[2], [
             text("saved\n" + id + "\n" + bytes + "\n")
         ]);
         return received.equals(expected);
@@ -131,31 +147,36 @@ module PhoneCrypto {
 // 3. The person accepts the code on both devices; only then are the keys stored.
 (:background, :companion)
 class PhonePairing {
-    var pair = null;
-    var own = null;
-    var candidate = null;
-    var attempt = 0;
+    var pair as Cryptography.KeyPair? = null;
+    var own as Lang.ByteArray? = null;
+    var candidate as PairingCandidate? = null;
+    var attempt as Lang.Number = 0;
 
     function initialize() {}
 
     function start() as Lang.ByteArray {
-        pair = new Cryptography.KeyPair({
+        var keyPair = new Cryptography.KeyPair({
             :algorithm => Cryptography.KEY_PAIR_ELLIPTIC_CURVE_SECP256R1
         });
-        own = (pair as Cryptography.KeyPair).getPublicKey().getBytes();
+        var publicKey = keyPair.getPublicKey().getBytes();
+        if (publicKey == null) {
+            throw new Lang.InvalidValueException("Missing public key");
+        }
+        pair = keyPair;
+        own = publicKey;
         candidate = null;
         attempt++;
-        return PhoneCrypto.sha256(own as Lang.ByteArray);
+        return PhoneCrypto.sha256(publicKey);
     }
 
-    function receive(phoneKey) as Lang.Dictionary {
+    function receive(phoneKey as Lang.String?) as PhoneResponse {
         var key = PhoneCrypto.fromBase64(phoneKey);
-        if (pair == null || key == null || key.size() != PhoneCrypto.KEY_BYTES) {
+        if (pair == null || own == null || key == null || key.size() != PhoneCrypto.KEY_BYTES) {
             return { "op" => "error" };
         }
         var agreement = new Cryptography.KeyAgreement({
             :protocol => Cryptography.KEY_AGREEMENT_ECDH,
-            :privateKey => (pair as Cryptography.KeyPair).getPrivateKey()
+            :privateKey => pair.getPrivateKey()
         });
         // The parameter is declared as a HashAlgorithm but takes a KEY_PAIR_* value.
         agreement.addKey(
@@ -164,13 +185,14 @@ class PhonePairing {
                 key
             )
         );
-        candidate = PhoneCrypto.derive(agreement.generateSecret(), key, own as Lang.ByteArray);
+        var derived = PhoneCrypto.derive(agreement.generateSecret(), key, own);
+        candidate = derived;
         pair = null;
         attempt++;
         return {
             "op" => "pair-key",
             "key" => own,
-            "tag" => PhoneCrypto.watchTag((candidate as Lang.Array)[0] as Lang.Array)
+            "tag" => PhoneCrypto.watchTag(derived[0])
         };
     }
 
@@ -179,7 +201,7 @@ class PhonePairing {
     }
 
     function code() as Lang.String? {
-        return candidate == null ? null : (candidate as Lang.Array)[1] as Lang.String;
+        return candidate == null ? null : candidate[1];
     }
 
     // An answer counts only for the code it was given for.
@@ -188,7 +210,7 @@ class PhonePairing {
             return false;
         }
         if (accepted) {
-            Application.Storage.setValue(PhoneCrypto.STORE, (candidate as Lang.Array)[0]);
+            Application.Storage.setValue(PhoneCrypto.STORE, candidate[0]);
         }
         candidate = null;
         return accepted;

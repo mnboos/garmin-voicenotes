@@ -5,19 +5,19 @@ import Toybox.WatchUi;
 
 class Upload {
     var store as Notes;
-    var transfer = null;
-    var busy = false;
-    var message = "";
+    var transfer as SyncTransfer? = null;
+    var busy as Lang.Boolean = false;
+    var message as Lang.String = "";
     var retryAt as Lang.Array<Lang.Number> = [0, 0, 0];
     var nextNote as Lang.Array<Lang.Number> = [0, 0, 0];
-    var connected = false;
+    var connected as Lang.Boolean = false;
 
-    function initialize(notes) {
+    function initialize(notes as Notes) {
         store = notes;
         SyncTargets.bindLegacy();
     }
 
-    function tick() {
+    function tick() as Void {
         var online = System.getDeviceSettings().connectionAvailable;
         if (online && !connected) {
             retryAt = [0, 0, 0];
@@ -26,7 +26,7 @@ class Upload {
         if (busy || !online) {
             return;
         }
-        var auto = Application.Properties.getValue("autoUpload");
+        var auto = (true).equals(Application.Properties.getValue("autoUpload"));
         var now = System.getTimer();
         for (var slot = 0; slot < SyncTargets.COUNT; slot++) {
             if (now < retryAt[slot]) {
@@ -38,17 +38,17 @@ class Upload {
             }
             for (var scanned = 0; scanned < store.items.size(); scanned++) {
                 var i = (nextNote[slot] + scanned) % store.items.size();
-                var note = store.items[i] as Lang.Dictionary;
+                var note = store.items[i];
                 if (
-                    note["bytes"] <= 0 ||
-                    "deleting".equals(note["state"]) ||
-                    "draft".equals(note["state"]) ||
-                    "recording".equals(note["state"])
+                    note.bytes <= 0 ||
+                    "deleting".equals(note.state) ||
+                    "draft".equals(note.state) ||
+                    "recording".equals(note.state)
                 ) {
                     continue;
                 }
                 var progress = SyncTargets.progress(note, SyncTargets.read(note), slot, target[0]);
-                if (progress[1] == -1 || (!auto && !progress[2])) {
+                if (progress.cursor == -1 || (!auto && !progress.manual)) {
                     continue;
                 }
                 nextNote[slot] = i + 1;
@@ -61,11 +61,11 @@ class Upload {
         }
     }
 
-    function resync(note as Lang.Dictionary) {
+    function resync(note as Note) as Void {
         if (
-            note["bytes"] <= 0 ||
-            "deleting".equals(note["state"]) ||
-            "draft".equals(note["state"])
+            note.bytes <= 0 ||
+            "deleting".equals(note.state) ||
+            "draft".equals(note.state)
         ) {
             message = "No audio to sync";
             return;
@@ -77,8 +77,8 @@ class Upload {
             if (target == null) {
                 continue;
             }
-            var previous = state[slot] as Lang.Array?;
-            state[slot] = [target[0], 0, true, previous == null ? 1 : previous[3] + 1];
+            var previous = SyncTargets.readProgress(state, slot);
+            state[slot] = [target[0], 0, true, previous == null ? 1 : previous.revision + 1];
             count++;
         }
         if (count == 0) {
@@ -90,18 +90,18 @@ class Upload {
         message = "Sync queued";
     }
 
-    function status(note as Lang.Dictionary) {
+    function status(note as Note) as Lang.String {
         if (
-            note["bytes"] <= 0 ||
-            "deleting".equals(note["state"]) ||
-            "draft".equals(note["state"])
+            note.bytes <= 0 ||
+            "deleting".equals(note.state) ||
+            "draft".equals(note.state)
         ) {
             return "No audio";
         }
         var state = SyncTargets.read(note);
         var total = 0;
         var synced = 0;
-        var queued = Application.Properties.getValue("autoUpload");
+        var queued = (true).equals(Application.Properties.getValue("autoUpload"));
         for (var slot = 0; slot < SyncTargets.COUNT; slot++) {
             var target = SyncTargets.get(slot);
             if (target == null) {
@@ -109,10 +109,10 @@ class Upload {
             }
             var progress = SyncTargets.progress(note, state, slot, target[0]);
             total++;
-            if (progress[1] == -1) {
+            if (progress.cursor == -1) {
                 synced++;
             }
-            queued = queued || progress[2];
+            queued = queued || progress.manual;
         }
         if (total == 0 || (synced == 0 && !queued)) {
             return "On watch";
@@ -123,7 +123,10 @@ class Upload {
         return "Synced " + synced + "/" + total;
     }
 
-    function finished(error) {
+    function finished(error as Lang.String?) as Void {
+        if (transfer == null) {
+            return;
+        }
         if (error == null) {
             message = "Synced to target " + (transfer.slot + 1);
         } else {

@@ -6,12 +6,12 @@ import Toybox.System;
 
 (:background)
 class BackgroundUpload extends System.ServiceDelegate {
-    var transfer = null;
-    var uploading = false;
-    var phoneReplies = 0;
-    var items as Lang.Array<Lang.Dictionary>?;
-    var deadline;
-    var nextSlot;
+    var transfer as SyncTransfer? = null;
+    var uploading as Lang.Boolean = false;
+    var phoneReplies as Lang.Number = 0;
+    var items as Lang.Array<Note> = [];
+    var deadline as Lang.Number = 0;
+    var nextSlot as Lang.Number = 0;
     var skipped as Lang.Array<Lang.Boolean> = [false, false, false];
 
     function initialize() {
@@ -22,7 +22,7 @@ class BackgroundUpload extends System.ServiceDelegate {
     function onPhoneAppMessage(message as Communications.PhoneAppMessage) as Void {
         if (
             !PhoneSync.enabled() ||
-            Application.Properties.getValue("backgroundPhoneSync") != true
+            !(true).equals(Application.Properties.getValue("backgroundPhoneSync"))
         ) {
             Background.deletePhoneAppMessageEvent();
             exitIfIdle();
@@ -62,11 +62,8 @@ class BackgroundUpload extends System.ServiceDelegate {
 
     function onTemporalEvent() as Void {
         SyncTargets.bindLegacy();
-        var stored = Application.Storage.getValue("notes");
-        if (
-            !(stored instanceof Lang.Array) ||
-            !SyncTargets.hasPending(stored as Lang.Array<Lang.Dictionary>)
-        ) {
+        var stored = NoteStorage.load();
+        if (!SyncTargets.hasPending(stored)) {
             Background.deleteTemporalEvent();
             exitIfIdle();
             return;
@@ -75,19 +72,17 @@ class BackgroundUpload extends System.ServiceDelegate {
             exitIfIdle();
             return;
         }
-        items = stored as Lang.Array<Lang.Dictionary>;
+        items = stored;
         uploading = true;
-        nextSlot = Application.Storage.getValue("sync:nextSlot");
-        if (nextSlot == null) {
-            nextSlot = 0;
-        }
+        var savedSlot = Application.Storage.getValue("sync:nextSlot");
+        nextSlot = savedSlot instanceof Lang.Number ? savedSlot : 0;
         deadline = System.getTimer() + 20000;
         runNext();
     }
 
-    function runNext() {
+    function runNext() as Void {
         if (System.getTimer() < deadline) {
-            var auto = Application.Properties.getValue("autoUpload");
+            var auto = (true).equals(Application.Properties.getValue("autoUpload"));
             for (var offset = 0; offset < SyncTargets.COUNT; offset++) {
                 var slot = (nextSlot + offset) % SyncTargets.COUNT;
                 if (skipped[slot]) {
@@ -99,14 +94,14 @@ class BackgroundUpload extends System.ServiceDelegate {
                 }
                 var rotationKey = "sync:nextNote:" + slot;
                 var savedIndex = Application.Storage.getValue(rotationKey);
-                var first = savedIndex == null ? 0 : savedIndex as Lang.Number;
+                var first = savedIndex instanceof Lang.Number ? savedIndex : 0;
                 for (var scanned = 0; scanned < items.size(); scanned++) {
                     var i = (first + scanned) % items.size();
-                    var note = items[i] as Lang.Dictionary;
+                    var note = items[i];
                     if (
-                        note["bytes"] <= 0 ||
-                        "deleting".equals(note["state"]) ||
-                        "draft".equals(note["state"])
+                        note.bytes <= 0 ||
+                        "deleting".equals(note.state) ||
+                        "draft".equals(note.state)
                     ) {
                         continue;
                     }
@@ -116,11 +111,11 @@ class BackgroundUpload extends System.ServiceDelegate {
                         slot,
                         target[0]
                     );
-                    if (progress[1] == -1 || (!auto && !progress[2])) {
+                    if (progress.cursor == -1 || (!auto && !progress.manual)) {
                         continue;
                     }
-                    if (note["state"].equals("recording")) {
-                        note["state"] = "interrupted";
+                    if (note.state.equals("recording")) {
+                        note.state = "interrupted";
                     }
                     nextSlot = (slot + 1) % SyncTargets.COUNT;
                     Application.Storage.setValue("sync:nextSlot", nextSlot);
@@ -145,8 +140,8 @@ class BackgroundUpload extends System.ServiceDelegate {
         exitIfIdle();
     }
 
-    function finished(error) {
-        if (error != null) {
+    function finished(error as Lang.String?) as Void {
+        if (error != null && transfer != null) {
             skipped[transfer.slot] = true;
         }
         transfer = null;
