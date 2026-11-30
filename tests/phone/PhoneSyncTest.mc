@@ -72,7 +72,7 @@ function op(reply as PhoneResponse?) as Lang.String? {
 function storeNote(
     id as Lang.String,
     bytes as Lang.Number,
-    state as Lang.String
+    state as NoteState
 ) as Lang.Dictionary<Application.Storage.KeyType, Application.Storage.ValueType> {
     var pattern = new [256]b;
     for (var i = 0; i < 256; i++) {
@@ -86,7 +86,7 @@ function storeNote(
             data.addAll(pattern);
         }
         data.addAll(pattern.slice(0, size - data.size()));
-        Application.Storage.setValue(id + ":" + chunks, data);
+        NoteStorage.writeChunk(id, chunks, data);
         chunks++;
     }
     return {
@@ -169,15 +169,15 @@ function phoneProtocolBasics(logger as Test.Logger) as Lang.Boolean {
 function phoneSkipsUnsendableNotes(logger as Test.Logger) as Lang.Boolean {
     Application.Storage.clearValues();
     try {
-        Application.Storage.setValue("notes", [
-            storeNote("deleting", 10, "deleting"),
-            storeNote("recording", 10, "recording"),
-            storeNote("draft", 10, "draft"),
-            storeNote("empty", 0, "interrupted"),
-            storeNote("sent", 10, "saved"),
-            storeNote("partial", 20, "interrupted")
+        Application.Storage.setValue(NoteStorage.CATALOGUE_KEY, [
+            storeNote("deleting", 10, NOTE_DELETING),
+            storeNote("recording", 10, NOTE_RECORDING),
+            storeNote("draft", 10, NOTE_DRAFT),
+            storeNote("empty", 0, NOTE_INTERRUPTED),
+            storeNote("sent", 10, NOTE_SAVED),
+            storeNote("partial", 20, NOTE_INTERRUPTED)
         ]);
-        Application.Storage.setValue("phone:sent", true);
+        NoteStorage.savePhoneReceipt("sent");
         var offer = ask("next", {}) as PhoneResponse;
         Test.assertEqual("offer", offer["op"]);
         Test.assertEqual("partial", offer["id"]);
@@ -189,7 +189,7 @@ function phoneSkipsUnsendableNotes(logger as Test.Logger) as Lang.Boolean {
         Test.assertEqual("missing", op(save("deleting", 10)));
         Test.assertEqual("missing", op(read("draft", 0)));
         Test.assertEqual("missing", op(save("draft", 10)));
-        Test.assert(Application.Storage.getValue("phone:draft") == null);
+        Test.assert(!NoteStorage.hasPhoneReceipt("draft"));
     } finally {
         Application.Storage.clearValues();
     }
@@ -200,9 +200,9 @@ function phoneSkipsUnsendableNotes(logger as Test.Logger) as Lang.Boolean {
 function phoneReportsMissingAudio(logger as Test.Logger) as Lang.Boolean {
     Application.Storage.clearValues();
     try {
-        var note = storeNote("gap", 3 * CHUNK_BYTES, "saved");
-        Application.Storage.setValue("notes", [note]);
-        Application.Storage.deleteValue("gap:1");
+        var note = storeNote("gap", 3 * CHUNK_BYTES, NOTE_SAVED);
+        Application.Storage.setValue(NoteStorage.CATALOGUE_KEY, [note]);
+        NoteStorage.deleteChunk("gap", 1);
         pairPhone();
         Test.assertEqual("block", op(read("gap", 0)));
         Test.assertEqual("missing", op(read("gap", CHUNK_BYTES)));
@@ -215,7 +215,7 @@ function phoneReportsMissingAudio(logger as Test.Logger) as Lang.Boolean {
         Test.assertEqual("missing", op(save("gap", 1)));
         var missing = save("gap", 1);
         Test.assertEqual("gap", missing == null ? null : missing["id"]);
-        Test.assert(Application.Storage.getValue("phone:gap") == null);
+        Test.assert(!NoteStorage.hasPhoneReceipt("gap"));
     } finally {
         Application.Storage.clearValues();
     }
@@ -226,9 +226,9 @@ function phoneReportsMissingAudio(logger as Test.Logger) as Lang.Boolean {
 function phoneReportsFailure(logger as Test.Logger) as Lang.Boolean {
     Application.Storage.clearValues();
     try {
-        var incomplete = storeNote("bad", 10, "saved");
+        var incomplete = storeNote("bad", 10, NOTE_SAVED);
         incomplete.remove("seconds");
-        Application.Storage.setValue("notes", [incomplete]);
+        Application.Storage.setValue(NoteStorage.CATALOGUE_KEY, [incomplete]);
         pairPhone();
         Test.assertEqual("error", op(ask("next", {})));
         Test.assertEqual("error", op(read("bad", 0)));
@@ -242,7 +242,7 @@ function phoneReportsFailure(logger as Test.Logger) as Lang.Boolean {
 function phoneSendsLargeNote(logger as Test.Logger) as Lang.Boolean {
     Application.Storage.clearValues();
     try {
-        Application.Storage.setValue("notes", [storeNote("big", LARGE_BYTES, "saved")]);
+        Application.Storage.setValue(NoteStorage.CATALOGUE_KEY, [storeNote("big", LARGE_BYTES, NOTE_SAVED)]);
         pairPhone();
         var offer = ask("next", {}) as PhoneResponse;
         Test.assertEqual("offer", offer["op"]);
@@ -270,7 +270,7 @@ function phoneResumesMidTransfer(logger as Test.Logger) as Lang.Boolean {
     Application.Storage.clearValues();
     try {
         var total = 3 * CHUNK_BYTES;
-        Application.Storage.setValue("notes", [storeNote("resume", total, "saved")]);
+        Application.Storage.setValue(NoteStorage.CATALOGUE_KEY, [storeNote("resume", total, NOTE_SAVED)]);
         pairPhone();
         Test.assertEqual(CHUNK_BYTES, checkBlock(read("resume", CHUNK_BYTES), CHUNK_BYTES, total));
         // Mid-chunk, near a chunk end, and inside a later chunk.
@@ -348,7 +348,7 @@ function storedPairingRequiresFullKeys(logger as Test.Logger) as Lang.Boolean {
 function phoneRefusesPlainTransfers(logger as Test.Logger) as Lang.Boolean {
     Application.Storage.clearValues();
     try {
-        Application.Storage.setValue("notes", [storeNote("n", 100, "saved")]);
+        Application.Storage.setValue(NoteStorage.CATALOGUE_KEY, [storeNote("n", 100, NOTE_SAVED)]);
         // Without a pairing nothing leaves the watch.
         Test.assertEqual("locked", op(read("n", 0)));
         Test.assertEqual("locked", op(save("n", 100)));
@@ -363,9 +363,9 @@ function phoneRefusesPlainTransfers(logger as Test.Logger) as Lang.Boolean {
             "locked",
             op(ask("saved", { "id" => "n", "bytes" => 100, "mac" => base64(filled(32, 0)) }))
         );
-        Test.assert(Application.Storage.getValue("phone:n") == null);
+        Test.assert(!NoteStorage.hasPhoneReceipt("n"));
         var block = read("n", 0) as PhoneResponse;
-        var audio = Application.Storage.getValue("n:0") as Lang.ByteArray;
+        var audio = NoteStorage.readChunk("n", 0);
         Test.assert(!(block["data"] as Lang.ByteArray).slice(16, 116).equals(audio));
         Test.assertEqual(100, checkBlock(block, 0, 100));
         Test.assertEqual("confirmed", op(save("n", 100)));

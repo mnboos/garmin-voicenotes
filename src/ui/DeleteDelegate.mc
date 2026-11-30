@@ -19,7 +19,7 @@ class DeleteDelegate extends WatchUi.Menu2InputDelegate {
         depth = count;
     }
     function onSelect(item as WatchUi.MenuItem) as Void {
-        if (!"confirm".equals(item.getId()) || !app.isIdle()) {
+        if (item.getId() != MENU_CONFIRM_DELETE || !app.isIdle()) {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
             return;
         }

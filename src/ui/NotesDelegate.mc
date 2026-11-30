@@ -14,19 +14,19 @@ class NotesDelegate extends WatchUi.Menu2InputDelegate {
     }
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
-        if ("sync".equals(id) && app has :syncNow) {
+        if (id == MENU_SYNC_NOW && app has :syncNow) {
             app.syncNow();
             app.browsingNotes = false;
             WatchUi.popView(WatchUi.SLIDE_DOWN);
             return;
         }
-        if ("sample".equals(id) && app has :saveDemoNote) {
+        if (id == MENU_SAVE_SAMPLE && app has :saveDemoNote) {
             app.saveDemoNote();
             app.browsingNotes = false;
             WatchUi.popView(WatchUi.SLIDE_DOWN);
             return;
         }
-        if ("settings".equals(id)) {
+        if (id == MENU_SETTINGS) {
             app.showSettings();
             return;
         }

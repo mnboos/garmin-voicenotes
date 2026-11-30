@@ -51,7 +51,7 @@ class VoicenotesApp extends Application.AppBase {
         if (self has :saveDemoNote) {
             recorder.message = "START saves sample";
         } else {
-            autoStartPending = Settings.readToggle(Settings.AUTO_RECORD);
+            autoStartPending = Settings.readToggle(SETTING_AUTO_RECORD);
         }
         return [new HomeView(self), new HomeDelegate(self)];
     }
@@ -305,21 +305,21 @@ class VoicenotesApp extends Application.AppBase {
             new WatchUi.ToggleMenuItem(
                 "Auto-record",
                 "Start when app opens",
-                Settings.AUTO_RECORD,
-                Settings.readToggle(Settings.AUTO_RECORD),
+                SETTING_AUTO_RECORD,
+                Settings.readToggle(SETTING_AUTO_RECORD),
                 null
             )
         );
-        addSettingToggle(menu, "Vibrate at start", Settings.VIBRATE_ON_RECORD);
-        addSettingToggle(menu, "Vibrate at end", Settings.VIBRATE_ON_STOP);
-        addSettingToggle(menu, "Sound at start", Settings.SOUND_ON_START);
-        addSettingToggle(menu, "Sound at end", Settings.SOUND_ON_STOP);
-        addSettingToggle(menu, "Auto-save", Settings.AUTO_SAVE);
+        addSettingToggle(menu, "Vibrate at start", SETTING_VIBRATE_ON_RECORD);
+        addSettingToggle(menu, "Vibrate at end", SETTING_VIBRATE_ON_STOP);
+        addSettingToggle(menu, "Sound at start", SETTING_SOUND_ON_START);
+        addSettingToggle(menu, "Sound at end", SETTING_SOUND_ON_STOP);
+        addSettingToggle(menu, "Auto-save", SETTING_AUTO_SAVE);
         menu.addItem(
             new WatchUi.MenuItem(
                 "Max length",
                 lengthLabel(Settings.maxSeconds()),
-                Settings.MAX_SECONDS,
+                MENU_MAX_LENGTH,
                 null
             )
         );
@@ -327,8 +327,8 @@ class VoicenotesApp extends Application.AppBase {
             new WatchUi.ToggleMenuItem(
                 "Warn before end",
                 "Vibrate 10 s before limit",
-                Settings.WARN_BEFORE_END,
-                Settings.readToggle(Settings.WARN_BEFORE_END),
+                SETTING_WARN_BEFORE_END,
+                Settings.readToggle(SETTING_WARN_BEFORE_END),
                 null
             )
         );
@@ -337,7 +337,7 @@ class VoicenotesApp extends Application.AppBase {
                 new WatchUi.ToggleMenuItem(
                     "Phone sync",
                     "Send notes to Android",
-                    Settings.PHONE_SYNC,
+                    SETTING_PHONE_SYNC,
                     phoneSyncActive,
                     null
                 )
@@ -349,7 +349,7 @@ class VoicenotesApp extends Application.AppBase {
     function addSettingToggle(
         menu as WatchUi.Menu2,
         label as Lang.String,
-        key as Lang.String
+        key as ToggleSetting
     ) as Void {
         menu.addItem(new WatchUi.ToggleMenuItem(label, null, key, Settings.readToggle(key), null));
     }
@@ -398,10 +398,10 @@ class VoicenotesApp extends Application.AppBase {
         }
         var menu = new WatchUi.Menu2({ :title => "Saved notes" });
         if (self has :syncNow && phoneSyncActive) {
-            menu.addItem(new WatchUi.MenuItem("Sync now", null, "sync", null));
+            menu.addItem(new WatchUi.MenuItem("Sync now", null, MENU_SYNC_NOW, null));
         }
         if (self has :saveDemoNote) {
-            menu.addItem(new WatchUi.MenuItem("Save sample WAV", null, "sample", null));
+            menu.addItem(new WatchUi.MenuItem("Save sample WAV", null, MENU_SAVE_SAMPLE, null));
         }
         var hasNotes = false;
         for (var i = notes.items.size() - 1; i >= 0; i--) {
@@ -420,9 +420,9 @@ class VoicenotesApp extends Application.AppBase {
             );
         }
         if (!hasNotes) {
-            menu.addItem(new WatchUi.MenuItem("No notes yet", null, "empty", null));
+            menu.addItem(new WatchUi.MenuItem("No notes yet", null, MENU_EMPTY, null));
         }
-        menu.addItem(new WatchUi.MenuItem("Settings", "Recording options", "settings", null));
+        menu.addItem(new WatchUi.MenuItem("Settings", "Recording options", MENU_SETTINGS, null));
         browsingNotes = true;
         WatchUi.pushView(menu, new NotesDelegate(self, menu), WatchUi.SLIDE_UP);
     }
@@ -440,10 +440,7 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:typecheck(disableBackgroundCheck))
     function noteStatus(n as Note) as Lang.String {
-        var status = upload.status(n);
-        if (status.equals("On watch") && self has :syncNow && NoteStorage.hasPhoneReceipt(n.id)) {
-            status = "On phone";
-        }
+        var status = upload.status(n, self has :syncNow);
         if (n.isState(NOTE_INTERRUPTED) && n.bytes > 0) {
             return "Partial / " + status;
         }
@@ -459,8 +456,8 @@ class VoicenotesApp extends Application.AppBase {
             stopPlayback();
         }
         var menu = new WatchUi.Menu2({ :title => "Delete note?" });
-        menu.addItem(new WatchUi.MenuItem("Keep note", null, "keep", null));
-        menu.addItem(new WatchUi.MenuItem("Delete permanently", null, "confirm", null));
+        menu.addItem(new WatchUi.MenuItem("Keep note", null, MENU_KEEP_NOTE, null));
+        menu.addItem(new WatchUi.MenuItem("Delete permanently", null, MENU_CONFIRM_DELETE, null));
         WatchUi.pushView(menu, new DeleteDelegate(self, note, list, depth), WatchUi.SLIDE_UP);
     }
 }

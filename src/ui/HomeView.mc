@@ -13,21 +13,22 @@ class HomeView extends WatchUi.View {
         View.initialize();
         app = owner;
         var hint = WatchUi.loadResource(Rez.JsonData.StartButton);
-        if (hint instanceof Lang.Array && hint.size() == 1) {
-            var degrees = hint[0];
-            if (degrees instanceof Lang.Number || degrees instanceof Lang.Float) {
-                startButtonAngle = degrees.toFloat();
-            }
-        } else if (hint instanceof Lang.Array && hint.size() == 2) {
-            var x = hint[0];
-            var y = hint[1];
-            if (
-                (x instanceof Lang.Number || x instanceof Lang.Float) &&
-                (y instanceof Lang.Number || y instanceof Lang.Float)
-            ) {
-                startButtonX = x.toFloat();
-                startButtonY = y.toFloat();
-            }
+        if (!(hint instanceof Lang.Dictionary)) {
+            return;
+        }
+        var degrees = hint["angleDegrees"];
+        if (degrees instanceof Lang.Number || degrees instanceof Lang.Float) {
+            startButtonAngle = degrees.toFloat();
+            return;
+        }
+        var x = hint["x"];
+        var y = hint["y"];
+        if (
+            (x instanceof Lang.Number || x instanceof Lang.Float) &&
+            (y instanceof Lang.Number || y instanceof Lang.Float)
+        ) {
+            startButtonX = x.toFloat();
+            startButtonY = y.toFloat();
         }
     }
     function onShow() as Void {

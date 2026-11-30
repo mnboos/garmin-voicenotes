@@ -55,10 +55,15 @@ class NoteDelegate extends WatchUi.BehaviorDelegate {
         }
         var menu = new WatchUi.Menu2({ :title => "Note" });
         menu.addItem(
-            new WatchUi.MenuItem(app.player != null ? "Stop" : "Play", null, "play", null)
+            new WatchUi.MenuItem(
+                app.player != null ? "Stop" : "Play",
+                null,
+                MENU_PLAY_OR_STOP,
+                null
+            )
         );
-        menu.addItem(new WatchUi.MenuItem("Resync", "Send to all targets", "resync", null));
-        menu.addItem(new WatchUi.MenuItem("Delete", "Remove from watch", "delete", null));
+        menu.addItem(new WatchUi.MenuItem("Resync", "Send to all targets", MENU_RESYNC, null));
+        menu.addItem(new WatchUi.MenuItem("Delete", "Remove from watch", MENU_DELETE, null));
         WatchUi.pushView(menu, new ActionsDelegate(app, note, list), WatchUi.SLIDE_UP);
     }
 }

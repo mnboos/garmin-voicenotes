@@ -39,7 +39,7 @@ class Recorder {
             return;
         }
         var delay = 0;
-        if (feedback(Settings.VIBRATE_ON_RECORD, Settings.SOUND_ON_START, 1800)) {
+        if (feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, 1800)) {
             delay = FEEDBACK_SETTLE_MS;
         } else if (lastEndFeedback != null) {
             delay = FEEDBACK_SETTLE_MS - (System.getTimer() - lastEndFeedback);
@@ -85,7 +85,7 @@ class Recorder {
                 :windowSize => 4096,
                 :windowFilledBehavior => Audio.Capture.WINDOW_FILLED_CONTINUE
             });
-            var state = !Settings.readToggle(Settings.AUTO_SAVE) ? NOTE_DRAFT : NOTE_RECORDING;
+            var state = !Settings.readToggle(SETTING_AUTO_SAVE) ? NOTE_DRAFT : NOTE_RECORDING;
             note = store.create(format, ext, state);
             readLimit();
             started = System.getTimer();
@@ -217,7 +217,7 @@ class Recorder {
             current.state = partial || current.bytes == 0 ? NOTE_INTERRUPTED : NOTE_SAVED;
         }
         persistStatus();
-        if (!closing && feedback(Settings.VIBRATE_ON_STOP, Settings.SOUND_ON_STOP, 1000)) {
+        if (!closing && feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, 1000)) {
             lastEndFeedback = System.getTimer();
         }
         WatchUi.requestUpdate();
@@ -249,7 +249,7 @@ class Recorder {
         limit = Settings.maxSeconds();
         warned = false;
         warnAt = -1;
-        if (limit > 0 && Settings.readToggle(Settings.WARN_BEFORE_END)) {
+        if (limit > 0 && Settings.readToggle(SETTING_WARN_BEFORE_END)) {
             var lead = limit / 3 < 10 ? limit / 3 : 10;
             if (lead > 0) {
                 warnAt = limit - lead;
@@ -257,8 +257,8 @@ class Recorder {
         }
     }
     function feedback(
-        vibrationKey as Lang.String,
-        soundKey as Lang.String,
+        vibrationKey as ToggleSetting,
+        soundKey as ToggleSetting,
         pitch as Lang.Number
     ) as Lang.Boolean {
         var played = false;

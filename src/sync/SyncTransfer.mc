@@ -12,32 +12,43 @@ module SyncTargets {
     const COUNT = 3;
     const COMPLETE = -1;
     const LEGACY_URL = "sync:legacyUrl";
+    const PROGRESS_PREFIX = "sync:";
+    const LEGACY_SENT_PREFIX = "sent:";
+    const LEGACY_UPLOAD_PREFIX = "upload:";
+    const LEGACY_RETRY_PREFIX = "retry:";
+    const NEXT_SLOT_KEY = "sync:nextSlot";
+    const NEXT_NOTE_PREFIX = "sync:nextNote:";
+    const HTTPS_PREFIX = "https://";
 
     function get(slot as Lang.Number) as SyncTarget? {
         var url = Settings.serverUrl(slot);
         var token = Settings.serverToken(slot);
+        var hostStart = HTTPS_PREFIX.length();
         if (
             url == null ||
-            url.length() < 9 ||
-            !"https://".equals(url.substring(0, 8)) ||
+            url.length() <= hostStart ||
+            !HTTPS_PREFIX.equals(url.substring(0, hostStart)) ||
             url.find("?") != null ||
             url.find("#") != null ||
             url.find("@") != null ||
             url.find(" ") != null ||
-            "/".equals(url.substring(8, 9)) ||
+            "/".equals(url.substring(hostStart, hostStart + 1)) ||
             token == null ||
             token.length() == 0
         ) {
             return null;
         }
-        while (url.length() > 8 && "/".equals(url.substring(url.length() - 1, url.length()))) {
+        while (
+            url.length() > hostStart &&
+            "/".equals(url.substring(url.length() - 1, url.length()))
+        ) {
             var trimmed = url.substring(0, url.length() - 1);
             if (trimmed == null) {
                 return null;
             }
             url = trimmed;
         }
-        return url.length() > 8 ? new SyncTarget(url, token) : null;
+        return url.length() > hostStart ? new SyncTarget(url, token) : null;
     }
 
     function bindLegacy() as Void {
@@ -48,15 +59,34 @@ module SyncTargets {
     }
 
     function key(note as Note) as Lang.String {
-        return "sync:" + note.id;
+        return PROGRESS_PREFIX + note.id;
     }
 
     function legacySentKey(note as Note) as Lang.String {
-        return "sent:" + note.id;
+        return LEGACY_SENT_PREFIX + note.id;
     }
 
     function legacyUploadKey(note as Note) as Lang.String {
-        return "upload:" + note.id;
+        return LEGACY_UPLOAD_PREFIX + note.id;
+    }
+
+    function nextSlot() as Lang.Number {
+        var slot = Application.Storage.getValue(NEXT_SLOT_KEY);
+        return slot instanceof Lang.Number && slot >= 0 && slot < COUNT ? slot : 0;
+    }
+
+    function nextNote(slot as Lang.Number) as Lang.Number {
+        var index = Application.Storage.getValue(NEXT_NOTE_PREFIX + slot);
+        return index instanceof Lang.Number && index >= 0 ? index : 0;
+    }
+
+    function saveRotation(
+        nextSlot as Lang.Number,
+        slot as Lang.Number,
+        nextNote as Lang.Number
+    ) as Void {
+        Application.Storage.setValue(NEXT_SLOT_KEY, nextSlot);
+        Application.Storage.setValue(NEXT_NOTE_PREFIX + slot, nextNote);
     }
 
     function save(note as Note, state as StoredSyncState) as Void {
@@ -67,7 +97,7 @@ module SyncTargets {
         Application.Storage.deleteValue(key(note));
         Application.Storage.deleteValue(legacySentKey(note));
         Application.Storage.deleteValue(legacyUploadKey(note));
-        Application.Storage.deleteValue("retry:" + note.id);
+        Application.Storage.deleteValue(LEGACY_RETRY_PREFIX + note.id);
     }
 
     function read(note as Note) as StoredSyncState {
@@ -154,7 +184,19 @@ module ReceiverResponse {
 }
 
 (:background)
+enum UploadContentType {
+    UPLOAD_CONTENT_AUDIO = "application/octet-stream",
+    UPLOAD_CONTENT_JSON = "application/json"
+}
+
+(:background)
 class SyncTransfer {
+    const AUTHORIZATION_HEADER = "Authorization";
+    const CONTENT_TYPE_HEADER = "Content-Type";
+    const BEARER_PREFIX = "Bearer ";
+    const HTTP_OK = 200;
+    const HTTP_CONFLICT = 409;
+
     var note as Note;
     var slot as Lang.Number;
     var target as SyncTarget;
@@ -191,6 +233,15 @@ class SyncTransfer {
         );
     }
 
+    function requestHeaders(
+        contentType as UploadContentType
+    ) as Lang.Dictionary<Lang.String, Lang.String> {
+        return {
+            AUTHORIZATION_HEADER => BEARER_PREFIX + target.token,
+            CONTENT_TYPE_HEADER => contentType
+        };
+    }
+
     function send() as Void {
         if (deadline != null && System.getTimer() >= deadline) {
             finished.invoke(null);
@@ -205,16 +256,16 @@ class SyncTransfer {
             return;
         }
         var path = "/api/notes/" + note.id;
+        var sendingAudio = cursor < note.chunks;
         var options = {
-            :method => Communications.HTTP_REQUEST_METHOD_PUT,
-            :headers => {
-                "Authorization" => "Bearer " + target.token,
-                "Content-Type" => "application/octet-stream"
-            },
+            :method => sendingAudio
+                ? Communications.HTTP_REQUEST_METHOD_PUT
+                : Communications.HTTP_REQUEST_METHOD_POST,
+            :headers => requestHeaders(sendingAudio ? UPLOAD_CONTENT_AUDIO : UPLOAD_CONTENT_JSON),
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
         };
         var metadata = null;
-        if (cursor < note.chunks) {
+        if (sendingAudio) {
             var chunk = NoteStorage.readChunk(note.id, cursor);
             if (chunk == null) {
                 finished.invoke("Missing audio");
@@ -223,11 +274,6 @@ class SyncTransfer {
             options[:body] = chunk;
             path += "/chunks/" + cursor;
         } else {
-            options[:method] = Communications.HTTP_REQUEST_METHOD_POST;
-            options[:headers] = {
-                "Authorization" => "Bearer " + target.token,
-                "Content-Type" => "application/json"
-            };
             path += "/complete";
             metadata = {
                 "id" => note.id,
@@ -277,8 +323,8 @@ class SyncTransfer {
             ) {
                 return "Sync queue changed";
             }
-            var ok = code == 200 ? ReceiverResponse.parseAcknowledgement(data) : null;
-            if (code == 200 && ok == null) {
+            var ok = code == HTTP_OK ? ReceiverResponse.parseAcknowledgement(data) : null;
+            if (code == HTTP_OK && ok == null) {
                 System.println("WARN Invalid receiver acknowledgement");
                 return "Invalid receiver acknowledgement";
             }
@@ -290,7 +336,7 @@ class SyncTransfer {
                 ).toArray();
                 SyncTargets.save(note, state);
             } else {
-                if (code == 409) {
+                if (code == HTTP_CONFLICT) {
                     state[slot] = (new SyncProgress(target.url, 0, manual, revision)).toArray();
                     SyncTargets.save(note, state);
                 }

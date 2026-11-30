@@ -1,4 +1,3 @@
-import Toybox.Application;
 import Toybox.Background;
 import Toybox.Communications;
 import Toybox.Lang;
@@ -6,7 +5,7 @@ import Toybox.System;
 
 (:background)
 class BackgroundUpload extends System.ServiceDelegate {
-    const NEXT_SLOT_KEY = "sync:nextSlot";
+    const UPLOAD_BUDGET_MS = 20000;
 
     var transfer as SyncTransfer? = null;
     var uploading as Lang.Boolean = false;
@@ -74,9 +73,8 @@ class BackgroundUpload extends System.ServiceDelegate {
         }
         items = stored;
         uploading = true;
-        var savedSlot = Application.Storage.getValue(NEXT_SLOT_KEY);
-        nextSlot = savedSlot instanceof Lang.Number ? savedSlot : 0;
-        deadline = System.getTimer() + 20000;
+        nextSlot = SyncTargets.nextSlot();
+        deadline = System.getTimer() + UPLOAD_BUDGET_MS;
         runNext();
     }
 
@@ -92,9 +90,7 @@ class BackgroundUpload extends System.ServiceDelegate {
                 if (target == null) {
                     continue;
                 }
-                var rotationKey = "sync:nextNote:" + slot;
-                var savedIndex = Application.Storage.getValue(rotationKey);
-                var first = savedIndex instanceof Lang.Number ? savedIndex : 0;
+                var first = SyncTargets.nextNote(slot);
                 for (var scanned = 0; scanned < items.size(); scanned++) {
                     var i = (first + scanned) % items.size();
                     var note = items[i];
@@ -118,8 +114,7 @@ class BackgroundUpload extends System.ServiceDelegate {
                         note.state = NOTE_INTERRUPTED;
                     }
                     nextSlot = (slot + 1) % SyncTargets.COUNT;
-                    Application.Storage.setValue(NEXT_SLOT_KEY, nextSlot);
-                    Application.Storage.setValue(rotationKey, i + 1);
+                    SyncTargets.saveRotation(nextSlot, slot, i + 1);
                     transfer = new SyncTransfer(
                         note,
                         slot,

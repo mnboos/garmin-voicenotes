@@ -12,18 +12,18 @@ class ActionsDelegate extends WatchUi.Menu2InputDelegate {
     }
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
-        if ("delete".equals(id)) {
+        if (id == MENU_DELETE) {
             app.confirmDelete(note, list, 3);
             return;
         }
-        if ("play".equals(id)) {
+        if (id == MENU_PLAY_OR_STOP) {
             if (app.player != null) {
                 app.stopPlayback();
             } else if (!app.upload.busy) {
                 app.play(note);
             }
         }
-        if ("resync".equals(id) && !app.upload.busy && app.player == null) {
+        if (id == MENU_RESYNC && !app.upload.busy && app.player == null) {
             try {
                 app.upload.resync(note);
             } catch (e) {

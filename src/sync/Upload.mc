@@ -87,7 +87,7 @@ class Upload {
         message = "Sync queued";
     }
 
-    function status(note as Note) as Lang.String {
+    function status(note as Note, companionAvailable as Lang.Boolean) as Lang.String {
         if (note.bytes <= 0 || note.isState(NOTE_DELETING) || note.isState(NOTE_DRAFT)) {
             return "No audio";
         }
@@ -108,7 +108,9 @@ class Upload {
             queued = queued || progress.manual;
         }
         if (total == 0 || (synced == 0 && !queued)) {
-            return "On watch";
+            return companionAvailable && NoteStorage.hasPhoneReceipt(note.id)
+                ? "On phone"
+                : "On watch";
         }
         if (synced == 0) {
             return "Sync queued";

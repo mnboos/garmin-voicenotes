@@ -14,7 +14,7 @@ class SimulatorTest {
             if (savedId instanceof Lang.String) { id = savedId; }
         } else {
             while (store.items.size() > 0) { store.remove(store.items[0]); }
-            Settings.setToggle(Settings.BACKGROUND_PHONE_SYNC, true);
+            Settings.setToggle(SETTING_BACKGROUND_PHONE_SYNC, true);
             Application.Storage.setValue("testRun", TEST_RUN);
             queue(store);
         }
