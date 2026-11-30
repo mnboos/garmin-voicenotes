@@ -3,7 +3,7 @@ import Toybox.Lang;
 import Toybox.System;
 
 class SimulatorTest {
-    var phase = 1;
+    var phase as Lang.Number = 1;
     var id as Lang.String or Null = null;
 
     function initialize(store as Notes) {
@@ -14,7 +14,7 @@ class SimulatorTest {
             if (savedId instanceof Lang.String) { id = savedId; }
         } else {
             while (store.items.size() > 0) { store.remove(store.items[0]); }
-            Application.Properties.setValue("backgroundPhoneSync", true);
+            Settings.setToggle(SETTING_BACKGROUND_PHONE_SYNC, true);
             Application.Storage.setValue("testRun", TEST_RUN);
             queue(store);
         }
@@ -23,14 +23,14 @@ class SimulatorTest {
 
     function queue(store as Notes) as Void {
         var note = new DemoFixture().save(store);
-        id = note["id"] as Lang.String;
+        id = note.id;
         Application.Storage.setValue("testPhase", phase);
         Application.Storage.setValue("testNote", id);
         System.println("VN-E2E queued " + phase + " " + id);
     }
 
     function tick(store as Notes) as Void {
-        if (id == null || Application.Storage.getValue("phone:" + id) != true) { return; }
+        if (id == null || !NoteStorage.hasPhoneReceipt(id)) { return; }
         System.println("VN-E2E receipt " + phase + " " + id);
         if (phase == 3) { System.exit(); }
 

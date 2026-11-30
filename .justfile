@@ -44,17 +44,23 @@ garmin-run settings="" device="fenix847mm" channel="release":
 garmin-run settings="" device="fenix847mm" channel="release":
     bash build.sh --device {{ quote(device) }} --channel {{ quote(channel) }} --run {{ quote(settings) }}
 
-[doc("Start the selected Connect IQ SDK's simulator.")]
+[doc("Open the Connect IQ simulator or bring its window forward.")]
 [group('garmin')]
 [windows]
 garmin-simulator:
-    $sdk = powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -PrintSdk; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Start-Process -FilePath (Join-Path $sdk 'bin/simulator.exe') -WindowStyle Normal
+    $windows = New-Object -ComObject WScript.Shell; if ($windows.AppActivate('CIQ Simulator')) { exit 0 }; $sdk = powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -PrintSdk; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $bin = Join-Path $sdk 'bin'; $sim = Start-Process -FilePath (Join-Path $bin 'simulator.exe') -WorkingDirectory $bin -WindowStyle Normal -PassThru; for ($i = 0; $i -lt 30; $i++) { if ($sim.HasExited) { throw "Connect IQ simulator exited during startup (code $($sim.ExitCode))." }; if ($windows.AppActivate($sim.Id)) { exit 0 }; Start-Sleep -Milliseconds 500 }; throw 'The Connect IQ simulator started but no window appeared within 15 seconds.'
 
 [doc("Start the selected Connect IQ SDK's simulator.")]
 [group('garmin')]
 [unix]
 garmin-simulator:
     "$(bash build.sh --sdk)/bin/connectiq" &
+
+[doc("Launch simulator.exe with a native Windows command line.")]
+[group('garmin')]
+[windows]
+garmin-simulator-native arguments:
+    $sdk = powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -PrintSdk; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $bin = Join-Path $sdk 'bin'; $sim = Start-Process -FilePath (Join-Path $bin 'simulator.exe') -WorkingDirectory $bin -ArgumentList '{{ replace(arguments, "'", "''") }}' -Wait -PassThru; exit $sim.ExitCode
 
 [doc("Compile installed device profiles into a verification package.")]
 [group('garmin')]
@@ -110,12 +116,36 @@ test-android-storage:
 test-phone-sync device="fenix847mm":
     bash tests/phone/run.sh {{ quote(device) }}
 
+[doc("Build and run phone sync tests. Start garmin-simulator first.")]
+[group('test')]
+[windows]
+test-phone-sync device="fenix847mm":
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -TestSuite phone -Device {{ quote(device) }} -Run
+
+[doc("Build and run watch regression tests. Start garmin-simulator first.")]
+[group('test')]
+[windows]
+test-watch device="fenix847mm":
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -TestSuite watch -Device {{ quote(device) }} -Run
+
 [doc("Run the server-off fēnix 8 to Android emulator acceptance suite on macOS.")]
 [group('test')]
 [private]
 [macos]
 test-simulator serial="":
     python3 tests/simulator/run.py {{ if serial == "" { "" } else { "--serial " + quote(serial) } }}
+
+[doc("Run the Garmin-to-Android acceptance suite and boot an Android emulator if needed.")]
+[group('test')]
+[windows]
+test-simulator avd="Small_Phone" serial="":
+    uv run --no-project tests/simulator/run.py {{ if serial == "" { "" } else { "--serial " + quote(serial) } }} --avd {{ quote(avd) }}
+
+[doc("Run the Garmin-to-Android suite and require delivery while the watch app is closed.")]
+[group('test')]
+[windows]
+test-simulator-background avd="Small_Phone" serial="":
+    uv run --no-project tests/simulator/run.py --require-background {{ if serial == "" { "" } else { "--serial " + quote(serial) } }} --avd {{ quote(avd) }}
 
 [doc("Run the simulator suite and require delivery while the watch app is exited.")]
 [group('test')]
