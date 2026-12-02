@@ -1,3 +1,9 @@
+# Unreleased
+
+**Recording**
+
+- Start recording as soon as you press START. The start and end sound or vibration is cut from the saved audio instead of delaying the recording
+
 # 26.11.4
 
 **Sync**

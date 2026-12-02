@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="MonkeyC">
+    <option name="rootsConfigured" value="true" />
+    <option name="targetDevice" value="d2mach2pro" />
+  </component>
+</project>

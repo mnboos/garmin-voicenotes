@@ -7,15 +7,20 @@ import Toybox.WatchUi;
 
 class Recorder {
     const FEEDBACK_SETTLE_MS = 350;
+    const STOP_FEEDBACK_GUARD_MS = 150;
+    const START_TONE_HZ = 1800;
+    const STOP_TONE_HZ = 1000;
+    const MS_PER_SECOND = 1000;
     const REDRAW_MS = 100;
     var store as Notes;
     var note as Note? = null;
     var active as Lang.Boolean = false;
-    var startTimer as Timer.Timer? = null;
     var redrawTimer as Timer.Timer? = null;
     var awaitingDecision as Lang.Boolean = false;
     var closing as Lang.Boolean = false;
     var lastEndFeedback as Lang.Number? = null;
+    var trimStartMs as Lang.Number = 0;
+    var trimEndAtMs as Lang.Number? = null;
     var partial as Lang.Boolean = false;
     var finishing as Lang.Boolean = false;
     var started as Lang.Number = 0;
@@ -38,26 +43,17 @@ class Recorder {
         }
     }
     function start() as Void {
-        if (active || startTimer != null || awaitingDecision) {
+        if (active || awaitingDecision) {
             return;
         }
-        var delay = 0;
-        if (feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, 1800)) {
-            delay = FEEDBACK_SETTLE_MS;
+        trimStartMs = 0;
+        trimEndAtMs = null;
+        if (feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, START_TONE_HZ)) {
+            trimStartMs = FEEDBACK_SETTLE_MS;
         } else if (lastEndFeedback != null) {
-            delay = FEEDBACK_SETTLE_MS - (System.getTimer() - lastEndFeedback);
+            var remaining = FEEDBACK_SETTLE_MS - (System.getTimer() - lastEndFeedback);
+            trimStartMs = remaining > 0 ? remaining : 0;
         }
-        if (delay > 0) {
-            message = "Starting...";
-            startTimer = new Timer.Timer();
-            startTimer.start(method(:beginCapture), delay, false);
-            WatchUi.requestUpdate();
-            return;
-        }
-        beginCapture();
-    }
-    function beginCapture() as Void {
-        startTimer = null;
         lastEndFeedback = null;
         note = null;
         partial = false;
@@ -112,13 +108,6 @@ class Recorder {
         stop();
     }
     function stop() as Void {
-        if (startTimer != null) {
-            startTimer.stop();
-            startTimer = null;
-            message = "Ready to record";
-            WatchUi.requestUpdate();
-            return;
-        }
         var current = note;
         if (!active || finishing || current == null) {
             return;
@@ -126,7 +115,11 @@ class Recorder {
         finishing = true;
         var elapsed = System.getTimer() - started;
         stoppedMs = elapsed;
-        current.seconds = elapsed / 1000;
+        current.seconds = elapsed / MS_PER_SECOND;
+        if (!closing && feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, STOP_TONE_HZ)) {
+            lastEndFeedback = System.getTimer();
+            trimEndAtMs = elapsed > STOP_FEEDBACK_GUARD_MS ? elapsed - STOP_FEEDBACK_GUARD_MS : 0;
+        }
         stopRedraw();
         message = "Stopping...";
         WatchUi.requestUpdate();
@@ -148,7 +141,7 @@ class Recorder {
             }
             return;
         }
-        current.seconds = (System.getTimer() - started) / 1000;
+        current.seconds = (System.getTimer() - started) / MS_PER_SECOND;
         if (!warned && warnAt >= 0 && current.seconds >= warnAt) {
             warned = true;
             pulse([
@@ -204,10 +197,14 @@ class Recorder {
             finishing = false;
             return;
         }
-        if (!finishing) {
-            current.seconds = (System.getTimer() - started) / 1000;
+        var stopRequested = finishing;
+        if (!stopRequested) {
+            current.seconds = (System.getTimer() - started) / MS_PER_SECOND;
         }
         stopRedraw();
+        if (!partial && current.bytes > 0) {
+            trimFeedback(current);
+        }
         active = false;
         finishing = false;
         message =
@@ -226,10 +223,31 @@ class Recorder {
             current.state = partial || current.bytes == 0 ? NOTE_INTERRUPTED : NOTE_SAVED;
         }
         persistStatus();
-        if (!closing && feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, 1000)) {
+        if (
+            !stopRequested &&
+            !closing &&
+            feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, STOP_TONE_HZ)
+        ) {
             lastEndFeedback = System.getTimer();
         }
         WatchUi.requestUpdate();
+    }
+    function trimFeedback(current as Note) as Void {
+        var endAt = trimEndAtMs;
+        try {
+            var trimmed = AudioTrim.apply(store, current, trimStartMs, endAt);
+            var stopped = stoppedMs;
+            var length = stopped != null ? stopped : current.seconds * MS_PER_SECOND;
+            if (endAt != null && (trimmed & AudioTrim.TRIMMED_END) != 0) {
+                length = endAt;
+            }
+            if ((trimmed & AudioTrim.TRIMMED_START) != 0) {
+                length -= trimStartMs;
+            }
+            current.seconds = length > 0 ? length / MS_PER_SECOND : 0;
+        } catch (e) {
+            Log.warn("Trim recording", e);
+        }
     }
     function resolveDraft(keep as Lang.Boolean) as Void {
         var current = note;

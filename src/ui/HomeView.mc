@@ -118,11 +118,7 @@ class HomeView extends WatchUi.View {
         }
     }
     function statusMessage() as Lang.String {
-        if (
-            !app.recorder.active &&
-            app.recorder.startTimer == null &&
-            app.upload.message.length() > 0
-        ) {
+        if (!app.recorder.active && app.upload.message.length() > 0) {
             return app.upload.message;
         }
         if (app.isIdle() && app.phoneMessage.length() > 0) {
@@ -154,7 +150,7 @@ class HomeView extends WatchUi.View {
         var slope = -Math.tan(angle);
         var x = dc.getWidth() - 24;
         var y = centerY + (x - centerX) * slope;
-        var stopping = app.recorder.active || app.recorder.startTimer != null || app.player != null;
+        var stopping = app.recorder.active || app.player != null;
         dc.setColor(
             app.recorder.awaitingDecision
                 ? Graphics.COLOR_GREEN
