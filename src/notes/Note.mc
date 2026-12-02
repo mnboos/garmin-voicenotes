@@ -24,6 +24,7 @@ class Note {
     var chunks as Lang.Number = 0;
     var bytes as Lang.Number = 0;
     var seconds as Lang.Number = 0;
+    var durationMs as Lang.Number? = null;
     var uploaded as Lang.Boolean = false;
     var synced as Lang.Number = 0;
 
@@ -44,6 +45,11 @@ class Note {
     function isState(expected as NoteState) as Lang.Boolean {
         // Storage can return a different string object for the same state.
         return expected.equals(state);
+    }
+
+    function setDurationMs(length as Lang.Number) as Void {
+        durationMs = length;
+        seconds = length / 1000;
     }
 }
 
@@ -163,6 +169,7 @@ module NoteStorage {
             decodeFormat(record["format"])
         );
         note.seconds = requiredNumber(record, "seconds");
+        note.durationMs = FieldDecode.number(record["durationMs"]);
         note.bytes = requiredNumber(record, "bytes");
         note.chunks = requiredNumber(record, "chunks");
         var uploaded = record["uploaded"];
@@ -176,7 +183,7 @@ module NoteStorage {
         var records = [] as Lang.Array<Application.Storage.ValueType>;
         for (var i = 0; i < notes.size(); i++) {
             var note = notes[i];
-            records.add(
+            var record =
                 ({
                     "id" => note.id,
                     "created" => note.created,
@@ -188,8 +195,12 @@ module NoteStorage {
                     "state" => note.state,
                     "extension" => note.extension,
                     "format" => note.format.toArray()
-                }) as StoredNoteRecord
-            );
+                }) as StoredNoteRecord;
+            var duration = note.durationMs;
+            if (duration != null) {
+                record["durationMs"] = duration;
+            }
+            records.add(record);
         }
         Application.Storage.setValue(CATALOGUE_KEY, records);
     }
