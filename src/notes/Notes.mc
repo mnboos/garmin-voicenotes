@@ -45,7 +45,11 @@ class Notes {
         for (var i = 0; i < items.size(); i++) {
             var note = items[i];
             if (note.id.equals(id) && (note.isState(NOTE_RECORDING) || note.isState(NOTE_DRAFT))) {
-                if (chunks > note.chunks && bytes > note.bytes && NoteStorage.hasChunk(id, chunks - 1)) {
+                if (
+                    chunks > note.chunks &&
+                    bytes > note.bytes &&
+                    NoteStorage.hasChunk(id, chunks - 1)
+                ) {
                     note.chunks = chunks;
                     note.bytes = bytes;
                     note.seconds = seconds;

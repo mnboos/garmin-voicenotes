@@ -501,12 +501,7 @@ class VoicenotesApp extends Application.AppBase {
             var duration = n.durationMs;
             var length = duration != null ? (duration / 1000.0).format("%.1f") : n.seconds + ".0";
             menu.addItem(
-                new WatchUi.MenuItem(
-                    noteTitle(n),
-                    noteStatus(n) + " · " + length + "s",
-                    n.id,
-                    null
-                )
+                new WatchUi.MenuItem(noteTitle(n), noteStatus(n) + " · " + length + "s", n.id, null)
             );
         }
         if (!hasNotes) {
