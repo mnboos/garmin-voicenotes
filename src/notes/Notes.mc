@@ -6,12 +6,14 @@ import Toybox.Time;
 
 class Notes {
     const SEQUENCE_KEY = "sequence";
+    const CAPTURE_PROGRESS_KEY = "recordingProgress";
     const INSTALLATION_KEY = "installation";
     const SECONDS_PER_DAY = 86400;
 
     var items as Lang.Array<Note>;
     function initialize() {
         items = NoteStorage.load();
+        restoreCaptureProgress();
         for (var i = items.size() - 1; i >= 0; i--) {
             var item = items[i];
             if (item.isState(NOTE_DELETING)) {
@@ -26,6 +28,31 @@ class Notes {
             }
         }
         save();
+    }
+    // One recording can be active. Its progress can be newer than the catalogue after a restart.
+    function restoreCaptureProgress() as Void {
+        var progress = Application.Storage.getValue(CAPTURE_PROGRESS_KEY);
+        if (!(progress instanceof Lang.Dictionary)) {
+            return;
+        }
+        var id = FieldDecode.string(progress["id"]);
+        var chunks = FieldDecode.number(progress["chunks"]);
+        var bytes = FieldDecode.number(progress["bytes"]);
+        var seconds = FieldDecode.number(progress["seconds"]);
+        if (id == null || chunks == null || bytes == null || seconds == null || seconds < 0) {
+            return;
+        }
+        for (var i = 0; i < items.size(); i++) {
+            var note = items[i];
+            if (note.id.equals(id) && (note.isState(NOTE_RECORDING) || note.isState(NOTE_DRAFT))) {
+                if (chunks > note.chunks && bytes > note.bytes && NoteStorage.hasChunk(id, chunks - 1)) {
+                    note.chunks = chunks;
+                    note.bytes = bytes;
+                    note.seconds = seconds;
+                }
+                return;
+            }
+        }
     }
     function save() as Void {
         NoteStorage.save(items);
@@ -71,13 +98,18 @@ class Notes {
         return note;
     }
     function append(note as Note, data as Lang.ByteArray) as Void {
-        // Write audio before publishing it in the catalogue.
+        // Commit the audio block before updating its recovery information.
         var index = note.chunks;
         NoteStorage.writeChunk(note.id, index, data);
         note.chunks += 1;
         note.bytes += data.size();
         try {
-            save();
+            Application.Storage.setValue(CAPTURE_PROGRESS_KEY, {
+                "id" => note.id,
+                "chunks" => note.chunks,
+                "bytes" => note.bytes,
+                "seconds" => note.seconds
+            });
         } catch (e) {
             note.chunks -= 1;
             note.bytes -= data.size();

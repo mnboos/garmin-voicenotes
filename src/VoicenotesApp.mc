@@ -121,7 +121,8 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:companion, :typecheck(disableBackgroundCheck))
     function onPhoneMessage(message as Communications.PhoneAppMessage) as Void {
-        if (directSync != null) {
+        // The phone retries after capture. Reading the catalogue here can drop microphone audio.
+        if (recorder.active || directSync != null) {
             return;
         }
         var request = message.data;
