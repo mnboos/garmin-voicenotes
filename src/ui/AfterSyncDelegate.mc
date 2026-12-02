@@ -16,8 +16,7 @@ class AfterSyncDelegate extends WatchUi.Menu2InputDelegate {
         }
         Settings.setAfterSync(days);
         parent.setSubLabel(app.afterSyncLabel(days));
-        // Apply the new choice on the next tick.
-        app.cleanupAt = null;
+        app.cleanupTicks = 0;
         WatchUi.popView(WatchUi.SLIDE_DOWN);
     }
 }

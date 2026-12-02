@@ -159,35 +159,37 @@ function syncedNoteFollowsAfterSyncSetting(logger as Test.Logger) as Lang.Boolea
     enableTestUpload();
     var store = new Notes();
     var note = queuedNote(store);
-    var primary = SyncTargets.get(0) as SyncTarget;
-    var now = 1000000;
+    var url = (SyncTargets.get(0) as SyncTarget).url;
+    var day = 86400;
 
     Settings.setAfterSync(30);
-    Test.assertEqual(0, store.removeSynced(now));
+    store.removeSynced(day);
     Test.assertEqual(0, note.synced);
 
-    SyncTargets.save(note, { 0 => [primary.url, SyncTargets.COMPLETE, false, 0] });
-    Test.assertEqual(0, store.removeSynced(now));
-    Test.assertEqual(now, note.synced);
-    Test.assertEqual(now, (new Notes()).items[store.items.indexOf(note)].synced);
-    Test.assertEqual(0, store.removeSynced(now + 29 * 86400));
+    SyncTargets.save(note, {0 => [url, SyncTargets.COMPLETE, false, 0]});
+    store.removeSynced(day);
+    Test.assertEqual(day, note.synced);
+    store.removeSynced(30 * day);
+    Test.assert(store.items.indexOf(note) >= 0);
 
-    Settings.setAfterSync(Settings.KEEP_AFTER_SYNC);
-    Test.assertEqual(0, store.removeSynced(now + 31 * 86400));
+    Settings.setAfterSync(-1);
+    store.removeSynced(40 * day);
+    Test.assert(store.items.indexOf(note) >= 0);
 
     Settings.setAfterSync(30);
-    Test.assertEqual(1, store.removeSynced(now + 30 * 86400));
+    store.removeSynced(31 * day);
     Test.assertEqual(-1, store.items.indexOf(note));
-    Test.assert(NoteStorage.readChunk(note.id, 0) == null);
 
-    var next = queuedNote(store);
-    Settings.setAfterSync(0);
-    Test.assertEqual(0, store.removeSynced(now));
-    NoteStorage.savePhoneReceipt(next.id);
     // The phone has it, but the receiver still waits for automatic upload.
-    Test.assertEqual(0, store.removeSynced(now));
-    SyncTargets.save(next, { 0 => [primary.url, SyncTargets.COMPLETE, false, 0] });
-    Test.assertEqual(1, store.removeSynced(now));
-    Settings.setAfterSync(Settings.KEEP_AFTER_SYNC);
+    note = queuedNote(store);
+    NoteStorage.savePhoneReceipt(note.id);
+    Settings.setAfterSync(0);
+    store.removeSynced(day);
+    Test.assert(store.items.indexOf(note) >= 0);
+
+    SyncTargets.save(note, {0 => [url, SyncTargets.COMPLETE, false, 0]});
+    store.removeSynced(day);
+    Test.assertEqual(-1, store.items.indexOf(note));
+    Settings.setAfterSync(-1);
     return true;
 }

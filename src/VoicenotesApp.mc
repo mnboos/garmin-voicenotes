@@ -32,7 +32,7 @@ class VoicenotesApp extends Application.AppBase {
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
     var autoStartPending as Lang.Boolean = false;
-    var cleanupAt as Lang.Number? = null;
+    var cleanupTicks as Lang.Number = 0;
     function initialize() {
         AppBase.initialize();
     }
@@ -266,39 +266,16 @@ class VoicenotesApp extends Application.AppBase {
             !browsingNotes
         ) {
             upload.tick();
-            removeSynced();
+            cleanupTicks = (cleanupTicks + 1) % 60;
+            if (cleanupTicks == 1 && !upload.busy) {
+                try {
+                    notes.removeSynced(Time.now().value());
+                } catch (e) {
+                    Log.warn("Remove synced notes", e);
+                }
+            }
         }
         WatchUi.requestUpdate();
-    }
-    // Applies the After sync setting about once a minute while nothing uses the notes.
-    (:typecheck(disableBackgroundCheck))
-    function removeSynced() as Void {
-        var now = System.getTimer();
-        var due = cleanupAt;
-        if ((due != null && now - due < 0) || upload.busy || phoneTransferActive()) {
-            return;
-        }
-        cleanupAt = now + 60000;
-        try {
-            var removed = notes.removeSynced(Time.now().value());
-            if (removed > 0) {
-                recorder.message =
-                    "Removed " + removed + (removed == 1 ? " synced note" : " synced notes");
-            }
-        } catch (e) {
-            Log.warn("Remove synced notes", e);
-        }
-    }
-    (:typecheck(disableBackgroundCheck))
-    function phoneTransferActive() as Lang.Boolean {
-        if (self has :directSyncActive) {
-            return directSyncActive();
-        }
-        return false;
-    }
-    (:companion, :typecheck(disableBackgroundCheck))
-    function directSyncActive() as Lang.Boolean {
-        return directSync != null;
     }
     (:typecheck(disableBackgroundCheck))
     function onStop(state as Lang.Dictionary?) as Void {
@@ -471,25 +448,24 @@ class VoicenotesApp extends Application.AppBase {
         }
         WatchUi.pushView(menu, new LengthDelegate(self, parent), WatchUi.SLIDE_UP);
     }
+    const AFTER_SYNC = [-1, 0, 30];
     function afterSyncLabel(days as Lang.Number) as Lang.String {
-        if (days == Settings.KEEP_AFTER_SYNC) {
+        if (days < 0) {
             return "Keep on watch";
         }
-        if (days == 0) {
-            return "Delete";
-        }
-        return "Delete after " + days + " days";
+        return days == 0 ? "Delete" : "Delete after " + days + " days";
     }
     (:typecheck(disableBackgroundCheck))
     function showAfterSync(parent as WatchUi.MenuItem) as Void {
-        var choices = Settings.AFTER_SYNC_CHOICES;
-        var selected = choices.indexOf(Settings.afterSync());
+        var selected = AFTER_SYNC.indexOf(Settings.afterSync());
         var menu = new WatchUi.Menu2({
             :title => "After sync",
             :focus => selected < 0 ? 0 : selected
         });
-        for (var i = 0; i < choices.size(); i++) {
-            menu.addItem(new WatchUi.MenuItem(afterSyncLabel(choices[i]), null, choices[i], null));
+        for (var i = 0; i < AFTER_SYNC.size(); i++) {
+            menu.addItem(
+                new WatchUi.MenuItem(afterSyncLabel(AFTER_SYNC[i]), null, AFTER_SYNC[i], null)
+            );
         }
         WatchUi.pushView(menu, new AfterSyncDelegate(self, parent), WatchUi.SLIDE_UP);
     }

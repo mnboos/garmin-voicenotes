@@ -21,9 +21,6 @@ module Settings {
     const SERVER_URL = "serverUrl";
     const SERVER_TOKEN = "serverToken";
     const AFTER_SYNC = "afterSync";
-    // Values for AFTER_SYNC: keep synced notes, or delete them after this many days.
-    const KEEP_AFTER_SYNC = -1;
-    const AFTER_SYNC_CHOICES = [KEEP_AFTER_SYNC, 0, 30];
 
     function readToggle(key as ToggleSetting) as Lang.Boolean {
         var value = Application.Properties.getValue(key);
@@ -64,7 +61,7 @@ module Settings {
 
     function afterSync() as Lang.Number {
         var value = Application.Properties.getValue(AFTER_SYNC);
-        return value instanceof Lang.Number && value >= 0 ? value : KEEP_AFTER_SYNC;
+        return value instanceof Lang.Number ? value : -1;
     }
 
     function setAfterSync(days as Lang.Number) as Void {

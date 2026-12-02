@@ -120,38 +120,25 @@ class Notes {
         }
         finishRemoval(note);
     }
-    // Records when notes finish syncing and deletes them per the After sync setting.
-    // Returns the number of deleted notes.
-    function removeSynced(now as Lang.Number) as Lang.Number {
+    function removeSynced(now as Lang.Number) as Void {
         var days = Settings.afterSync();
-        var removed = 0;
         var changed = false;
         for (var i = items.size() - 1; i >= 0; i--) {
             var note = items[i];
-            if (note.bytes <= 0 || !(note.isState(NOTE_SAVED) || note.isState(NOTE_INTERRUPTED))) {
-                continue;
-            }
             if (!SyncTargets.delivered(note)) {
-                // A resync starts the retention period again once it completes.
-                if (note.synced != 0) {
-                    note.synced = 0;
-                    changed = true;
-                }
-                continue;
-            }
-            if (note.synced == 0) {
+                changed = changed || note.synced != 0;
+                note.synced = 0;
+            } else if (note.synced == 0) {
                 note.synced = now;
                 changed = true;
             }
-            if (days != Settings.KEEP_AFTER_SYNC && now - note.synced >= days * SECONDS_PER_DAY) {
+            if (note.synced > 0 && days >= 0 && now - note.synced >= days * SECONDS_PER_DAY) {
                 remove(note);
-                removed++;
             }
         }
         if (changed) {
             save();
         }
-        return removed;
     }
     function finishRemoval(note as Note) as Void {
         for (var i = 0; i < note.chunks; i++) {

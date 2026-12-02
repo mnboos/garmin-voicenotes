@@ -126,8 +126,10 @@ module SyncTargets {
         return false;
     }
 
-    // True once a phone or receiver has the note and no configured receiver still waits for it.
     function delivered(note as Note) as Lang.Boolean {
+        if (note.bytes <= 0 || note.isState(NOTE_DELETING) || note.isState(NOTE_DRAFT)) {
+            return false;
+        }
         var received = NoteStorage.hasPhoneReceipt(note.id);
         var auto = Settings.autoUpload();
         var state = read(note);
