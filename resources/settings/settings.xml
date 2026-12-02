@@ -14,6 +14,12 @@
     <setting propertyKey="@Properties.soundOnStart" title="@Strings.SoundStartLabel"><settingConfig type="boolean"/></setting>
     <setting propertyKey="@Properties.soundOnStop" title="@Strings.SoundStopLabel"><settingConfig type="boolean"/></setting>
     <setting propertyKey="@Properties.autoSave" title="@Strings.AutoSaveLabel"><settingConfig type="boolean"/></setting>
+    <setting propertyKey="@Properties.recordingMode" title="@Strings.RecordingModeLabel">
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.RecordingModeMono</listEntry>
+            <listEntry value="1">@Strings.RecordingModeStereo</listEntry>
+        </settingConfig>
+    </setting>
     <setting propertyKey="@Properties.maxSeconds" title="@Strings.MaxLengthLabel">
         <settingConfig type="list">
             <listEntry value="10">@Strings.Len10s</listEntry>

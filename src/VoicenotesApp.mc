@@ -373,6 +373,14 @@ class VoicenotesApp extends Application.AppBase {
         addSettingToggle(menu, "Auto-save", SETTING_AUTO_SAVE);
         menu.addItem(
             new WatchUi.MenuItem(
+                "Recording mode",
+                recordingModeLabel(Settings.recordingMode()),
+                MENU_RECORDING_MODE,
+                null
+            )
+        );
+        menu.addItem(
+            new WatchUi.MenuItem(
                 "Max length",
                 lengthLabel(Settings.maxSeconds()),
                 MENU_MAX_LENGTH,
@@ -410,6 +418,34 @@ class VoicenotesApp extends Application.AppBase {
         menu.addItem(new WatchUi.ToggleMenuItem(label, null, key, Settings.readToggle(key), null));
     }
     const LENGTHS = [10, 30, 60, 120, 300, 600, 1800, 0];
+    (:typecheck(disableBackgroundCheck))
+    function recordingModeLabel(mode as Audio.ChannelMode) as Lang.String {
+        return mode == Audio.CHANNEL_STEREO ? "Stereo" : "Mono";
+    }
+    (:typecheck(disableBackgroundCheck))
+    function showRecordingModes(parent as WatchUi.MenuItem) as Void {
+        var menu = new WatchUi.Menu2({
+            :title => "Recording mode",
+            :focus => Settings.recordingMode() == Audio.CHANNEL_STEREO ? 1 : 0
+        });
+        menu.addItem(
+            new WatchUi.MenuItem(
+                recordingModeLabel(Audio.CHANNEL_MONO),
+                null,
+                Audio.CHANNEL_MONO,
+                null
+            )
+        );
+        menu.addItem(
+            new WatchUi.MenuItem(
+                recordingModeLabel(Audio.CHANNEL_STEREO),
+                null,
+                Audio.CHANNEL_STEREO,
+                null
+            )
+        );
+        WatchUi.pushView(menu, new RecordingModeDelegate(self, parent), WatchUi.SLIDE_UP);
+    }
     function lengthLabel(seconds as Lang.Number) as Lang.String {
         if (seconds <= 0) {
             return "No limit";
