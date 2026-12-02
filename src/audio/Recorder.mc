@@ -58,40 +58,33 @@ class Recorder {
         note = null;
         partial = false;
         try {
-            var format = {
-                :containerFormat => Audio.CONTAINER_OGG,
-                :codec => Audio.CODEC_OPUS,
-                :frequency => Audio.FREQ_16_KHZ,
-                :channels => Audio.CHANNEL_MONO
-            };
-            var ext = "ogg";
-            if (!Audio.Capture.isFormatSupported(format)) {
-                format = {
-                    :containerFormat => Audio.CONTAINER_WAV,
-                    :codec => Audio.CODEC_LPCM,
-                    :frequency => Audio.FREQ_8_KHZ,
-                    :channels => Audio.CHANNEL_MONO
-                };
-                ext = "wav";
+            var mode = Settings.recordingMode();
+            var format = supportedFormat(mode);
+            if (format == null && mode == Audio.CHANNEL_STEREO) {
+                format = supportedFormat(Audio.CHANNEL_MONO);
             }
-            if (!Audio.Capture.isFormatSupported(format)) {
+            if (format == null) {
                 message = "Microphone unavailable";
                 WatchUi.requestUpdate();
                 return;
             }
+            var noiseReduction = Audio.Capture.FILTER_NREC;
+            var filters = Audio.Capture.getSupportedFilters();
             Audio.Capture.initializeAudioCapture(self, {
                 :format => format,
                 :windowSize => 4096,
-                :windowFilledBehavior => Audio.Capture.WINDOW_FILLED_CONTINUE
+                :windowFilledBehavior => Audio.Capture.WINDOW_FILLED_CONTINUE,
+                :filters => filters.indexOf(noiseReduction) >= 0 ? [noiseReduction] : []
             });
             var state = !Settings.readToggle(SETTING_AUTO_SAVE) ? NOTE_DRAFT : NOTE_RECORDING;
+            var ext = format[:containerFormat] == Audio.CONTAINER_OGG ? "ogg" : "wav";
             note = store.create(format, ext, state);
             readLimit();
             started = System.getTimer();
             stoppedMs = null;
             lastData = started;
             active = true;
-            message = "Recording";
+            message = format[:channels] == mode ? "Recording" : "Recording in mono";
             Audio.Capture.start();
             startRedraw();
         } catch (e) {
@@ -102,6 +95,24 @@ class Recorder {
             markInterrupted();
         }
         WatchUi.requestUpdate();
+    }
+    function supportedFormat(channels as Audio.ChannelMode) as Audio.AudioFormat? {
+        var opus = {
+            :containerFormat => Audio.CONTAINER_OGG,
+            :codec => Audio.CODEC_OPUS,
+            :frequency => Audio.FREQ_16_KHZ,
+            :channels => channels
+        };
+        if (Audio.Capture.isFormatSupported(opus)) {
+            return opus;
+        }
+        var wav = {
+            :containerFormat => Audio.CONTAINER_WAV,
+            :codec => Audio.CODEC_LPCM,
+            :frequency => Audio.FREQ_8_KHZ,
+            :channels => channels
+        };
+        return Audio.Capture.isFormatSupported(wav) ? wav : null;
     }
     function shutdown() as Void {
         closing = true;

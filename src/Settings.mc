@@ -1,4 +1,5 @@
 import Toybox.Application;
+import Toybox.Audio;
 import Toybox.Lang;
 
 (:background)
@@ -17,6 +18,7 @@ enum ToggleSetting {
 
 (:background)
 module Settings {
+    const RECORDING_MODE = "recordingMode";
     const MAX_SECONDS = "maxSeconds";
     const SERVER_URL = "serverUrl";
     const SERVER_TOKEN = "serverToken";
@@ -56,6 +58,18 @@ module Settings {
 
     function setMaxSeconds(seconds as Lang.Number) as Void {
         Application.Properties.setValue(MAX_SECONDS, seconds);
+    }
+
+    (:typecheck(disableBackgroundCheck))
+    function recordingMode() as Audio.ChannelMode {
+        var value = Application.Properties.getValue(RECORDING_MODE);
+        return value instanceof Lang.Number && value == Audio.CHANNEL_STEREO
+            ? Audio.CHANNEL_STEREO
+            : Audio.CHANNEL_MONO;
+    }
+
+    function setRecordingMode(mode as Audio.ChannelMode) as Void {
+        Application.Properties.setValue(RECORDING_MODE, mode);
     }
 
     function serverUrl(slot as Lang.Number) as Lang.String? {

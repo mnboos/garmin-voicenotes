@@ -132,6 +132,42 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(self.finish(chunks=-1), 400)
         self.assertEqual(self.finish(extension="exe"), 400)
 
+    def test_accepts_large_recording_and_chunk_indexes(self):
+        import wave
+
+        archive = self.root / "nas"
+        archive.mkdir()
+        self.server.repository = Repository(self.root / "data", archive, email_enabled=True)
+        folder = self.server.repository.root / "watch-123"
+        folder.mkdir()
+        recording = self.root / "stereo.wav"
+        with wave.open(str(recording), "wb") as audio:
+            audio.setparams((2, 2, 8_000, 0, "NONE", ""))
+            for _ in range(30 * 60):
+                audio.writeframesraw(bytes(32_000))
+
+        with recording.open("rb") as audio:
+            for index in range(10_000):
+                (folder / f"{index:04d}.chunk").write_bytes(audio.read(4096))
+            self.assertEqual(self.put(10_000, audio.read(4096)), 200)
+            count = 10_001
+            while block := audio.read(4096):
+                (folder / f"{count:04d}.chunk").write_bytes(block)
+                count += 1
+
+        size = recording.stat().st_size
+        self.assertEqual(self.finish(chunks=count, bytes=size), 200)
+        with recording.open("rb") as audio:
+            digest = hashlib.file_digest(audio, "sha256").hexdigest()
+        for copy in (folder / "note.wav", archive / "watch-123.wav"):
+            with copy.open("rb") as audio:
+                self.assertEqual(hashlib.file_digest(audio, "sha256").hexdigest(), digest)
+        delivery = Mock()
+        EmailQueue(self.server.repository, delivery).deliver_pending()
+        note_id, extension, checksum, attachment = delivery.send.call_args.args
+        self.assertEqual((note_id, extension, checksum), ("watch-123", "wav", digest))
+        self.assertEqual(hashlib.sha256(attachment).hexdigest(), digest)
+
     def test_never_finalizes_wrong_size_or_container(self):
         self.put(0, b"invalid")
         self.put(1, b"audio")
