@@ -463,9 +463,8 @@ class VoicenotesApp extends Application.AppBase {
             :focus => selected < 0 ? 0 : selected
         });
         for (var i = 0; i < AFTER_SYNC.size(); i++) {
-            menu.addItem(
-                new WatchUi.MenuItem(afterSyncLabel(AFTER_SYNC[i]), null, AFTER_SYNC[i], null)
-            );
+            var days = AFTER_SYNC[i];
+            menu.addItem(new WatchUi.MenuItem(afterSyncLabel(days), null, days, null));
         }
         WatchUi.pushView(menu, new AfterSyncDelegate(self, parent), WatchUi.SLIDE_UP);
     }
