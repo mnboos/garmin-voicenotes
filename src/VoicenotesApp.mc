@@ -257,13 +257,7 @@ class VoicenotesApp extends Application.AppBase {
             tickSimulatorTest();
         }
         recorder.tick();
-        if (
-            !recorder.active &&
-            recorder.startTimer == null &&
-            !recorder.awaitingDecision &&
-            player == null &&
-            !browsingNotes
-        ) {
+        if (!recorder.active && !recorder.awaitingDecision && player == null && !browsingNotes) {
             upload.tick();
         }
         WatchUi.requestUpdate();
@@ -335,13 +329,7 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:typecheck(disableBackgroundCheck))
     function isIdle() as Lang.Boolean {
-        return (
-            !recorder.active &&
-            recorder.startTimer == null &&
-            !recorder.awaitingDecision &&
-            player == null &&
-            !upload.busy
-        );
+        return !recorder.active && !recorder.awaitingDecision && player == null && !upload.busy;
     }
     (:typecheck(disableBackgroundCheck))
     function autoStart() as Void {
@@ -439,7 +427,7 @@ class VoicenotesApp extends Application.AppBase {
         }
         if (recorder.awaitingDecision) {
             recorder.resolveDraft(true);
-        } else if (recorder.active || recorder.startTimer != null) {
+        } else if (recorder.active) {
             recorder.stop();
         } else if (!upload.busy) {
             upload.message = "";
