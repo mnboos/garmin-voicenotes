@@ -6,9 +6,11 @@ import Toybox.Timer;
 import Toybox.WatchUi;
 
 class Recorder {
-    // Audio cut after start feedback and before end feedback.
     const FEEDBACK_SETTLE_MS = 350;
-    const END_GUARD_MS = 150;
+    const STOP_FEEDBACK_GUARD_MS = 150;
+    const START_TONE_HZ = 1800;
+    const STOP_TONE_HZ = 1000;
+    const MS_PER_SECOND = 1000;
     const REDRAW_MS = 100;
     var store as Notes;
     var note as Note? = null;
@@ -44,10 +46,9 @@ class Recorder {
         if (active || awaitingDecision) {
             return;
         }
-        // Record right away; the feedback is trimmed from the audio afterwards.
         trimStartMs = 0;
         trimEndAtMs = null;
-        if (feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, 1800)) {
+        if (feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, START_TONE_HZ)) {
             trimStartMs = FEEDBACK_SETTLE_MS;
         } else if (lastEndFeedback != null) {
             var remaining = FEEDBACK_SETTLE_MS - (System.getTimer() - lastEndFeedback);
@@ -114,10 +115,10 @@ class Recorder {
         finishing = true;
         var elapsed = System.getTimer() - started;
         stoppedMs = elapsed;
-        current.seconds = elapsed / 1000;
-        if (!closing && feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, 1000)) {
+        current.seconds = elapsed / MS_PER_SECOND;
+        if (!closing && feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, STOP_TONE_HZ)) {
             lastEndFeedback = System.getTimer();
-            trimEndAtMs = elapsed > END_GUARD_MS ? elapsed - END_GUARD_MS : 0;
+            trimEndAtMs = elapsed > STOP_FEEDBACK_GUARD_MS ? elapsed - STOP_FEEDBACK_GUARD_MS : 0;
         }
         stopRedraw();
         message = "Stopping...";
@@ -140,7 +141,7 @@ class Recorder {
             }
             return;
         }
-        current.seconds = (System.getTimer() - started) / 1000;
+        current.seconds = (System.getTimer() - started) / MS_PER_SECOND;
         if (!warned && warnAt >= 0 && current.seconds >= warnAt) {
             warned = true;
             pulse([
@@ -196,9 +197,9 @@ class Recorder {
             finishing = false;
             return;
         }
-        var requested = finishing;
-        if (!finishing) {
-            current.seconds = (System.getTimer() - started) / 1000;
+        var stopRequested = finishing;
+        if (!stopRequested) {
+            current.seconds = (System.getTimer() - started) / MS_PER_SECOND;
         }
         stopRedraw();
         if (!partial && current.bytes > 0) {
@@ -222,11 +223,10 @@ class Recorder {
             current.state = partial || current.bytes == 0 ? NOTE_INTERRUPTED : NOTE_SAVED;
         }
         persistStatus();
-        // A stop request already gave its feedback; signal capture errors here.
         if (
-            !requested &&
+            !stopRequested &&
             !closing &&
-            feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, 1000)
+            feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, STOP_TONE_HZ)
         ) {
             lastEndFeedback = System.getTimer();
         }
@@ -237,14 +237,14 @@ class Recorder {
         try {
             var trimmed = AudioTrim.apply(store, current, trimStartMs, endAt);
             var stopped = stoppedMs;
-            var length = stopped != null ? stopped : current.seconds * 1000;
+            var length = stopped != null ? stopped : current.seconds * MS_PER_SECOND;
             if (endAt != null && (trimmed & AudioTrim.TRIMMED_END) != 0) {
                 length = endAt;
             }
             if ((trimmed & AudioTrim.TRIMMED_START) != 0) {
                 length -= trimStartMs;
             }
-            current.seconds = length > 0 ? length / 1000 : 0;
+            current.seconds = length > 0 ? length / MS_PER_SECOND : 0;
         } catch (e) {
             Log.warn("Trim recording", e);
         }

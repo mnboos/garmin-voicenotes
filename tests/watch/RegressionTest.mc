@@ -154,18 +154,25 @@ function previouslyInterruptedNoteReclaimsUncommittedWindow(logger as Test.Logge
     return true;
 }
 
+const TEST_OPUS_PRE_SKIP = 312;
+const TEST_OPUS_GRANULES_PER_MS = 48;
+const TEST_OPUS_PAGE_MS = 1000;
+
 function opusFormat() as Audio.AudioFormat {
     return { :containerFormat => Audio.CONTAINER_OGG, :codec => Audio.CODEC_OPUS,
         :frequency => Audio.FREQ_16_KHZ, :channels => Audio.CHANNEL_MONO };
 }
 
-// One-segment Ogg page with a valid checksum.
-function oggPage(flags as Lang.Number, granule as Lang.Number, body as Lang.ByteArray) as Lang.ByteArray {
+function singleSegmentOggPage(
+    flags as Lang.Number,
+    granule as Lang.Number,
+    body as Lang.ByteArray
+) as Lang.ByteArray {
     var page = [0x4f, 0x67, 0x67, 0x53, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0]b;
-    page[5] = flags;
-    page[27] = body.size();
-    AudioTrim.put32(page, 6, granule);
+    page[AudioTrim.OGG_FLAGS_OFFSET] = flags;
+    page[AudioTrim.OGG_HEADER_BYTES] = body.size();
+    AudioTrim.put32(page, AudioTrim.OGG_GRANULE_OFFSET, granule);
     page.addAll(body);
     AudioTrim.seal(page, 0, page.size());
     return page;
@@ -177,22 +184,25 @@ function validOggPage(data as Lang.ByteArray, at as Lang.Number) as Lang.Boolean
         return false;
     }
     var copy = data.slice(at, at + length);
-    var stored = AudioTrim.u32(copy, 22);
+    var stored = AudioTrim.u32(copy, AudioTrim.OGG_CHECKSUM_OFFSET);
     AudioTrim.seal(copy, 0, length);
-    return stored == AudioTrim.u32(copy, 22);
+    return stored == AudioTrim.u32(copy, AudioTrim.OGG_CHECKSUM_OFFSET);
 }
 
-// Header pages (pre-skip 312), then two 1 s audio pages, one per window.
-function opusNote(store as Notes) as Note {
+function twoPageOpusNote(store as Notes) as Note {
     var note = store.create(opusFormat(), "ogg", NOTE_RECORDING);
     var head = [0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64, 0x01, 0x01, 0x38, 0x01,
         0x80, 0x3e, 0x00, 0x00, 0x00, 0x00, 0x00]b;
     var tags = [0x4f, 0x70, 0x75, 0x73, 0x54, 0x61, 0x67, 0x73, 0, 0, 0, 0, 0, 0, 0, 0]b;
-    var first = oggPage(0x02, 0, head);
-    first.addAll(oggPage(0, 0, tags));
-    store.append(note, first);
-    store.append(note, oggPage(0, 48312, new [10]b));
-    store.append(note, oggPage(0x04, 96312, new [10]b));
+    var headers = singleSegmentOggPage(AudioTrim.OGG_FLAG_BOS, 0, head);
+    headers.addAll(singleSegmentOggPage(0, 0, tags));
+    store.append(note, headers);
+    var pageGranules = TEST_OPUS_PAGE_MS * TEST_OPUS_GRANULES_PER_MS;
+    store.append(note, singleSegmentOggPage(0, TEST_OPUS_PRE_SKIP + pageGranules, new [10]b));
+    store.append(
+        note,
+        singleSegmentOggPage(AudioTrim.OGG_FLAG_EOS, TEST_OPUS_PRE_SKIP + 2 * pageGranules, new [10]b)
+    );
     return note;
 }
 
@@ -210,11 +220,16 @@ function oggChecksumMatchesEncoder(logger as Test.Logger) as Lang.Boolean {
 (:test)
 function opusStartTrimRaisesPreSkip(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
-    var note = opusNote(store);
+    var note = twoPageOpusNote(store);
     var bytes = note.bytes;
-    Test.assertEqual(AudioTrim.TRIMMED_START, AudioTrim.apply(store, note, 350, null));
+    var trimStartMs = 350;
+    Test.assertEqual(AudioTrim.TRIMMED_START, AudioTrim.apply(store, note, trimStartMs, null));
     var first = NoteStorage.readChunk(note.id, 0) as Lang.ByteArray;
-    Test.assertEqual(312 + 350 * 48, AudioTrim.u16(first, 28 + 10));
+    var preSkipOffset = AudioTrim.OGG_HEADER_BYTES + 1 + AudioTrim.OPUS_PRE_SKIP_OFFSET;
+    Test.assertEqual(
+        TEST_OPUS_PRE_SKIP + trimStartMs * TEST_OPUS_GRANULES_PER_MS,
+        AudioTrim.u16(first, preSkipOffset)
+    );
     Test.assert(validOggPage(first, 0));
     Test.assertEqual(bytes, note.bytes);
     store.remove(note);
@@ -224,12 +239,16 @@ function opusStartTrimRaisesPreSkip(logger as Test.Logger) as Lang.Boolean {
 (:test)
 function opusEndTrimWithinFinalPage(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
-    var note = opusNote(store);
-    Test.assertEqual(AudioTrim.TRIMMED_END, AudioTrim.apply(store, note, 0, 1500));
+    var note = twoPageOpusNote(store);
+    var endAtMs = 1500;
+    Test.assertEqual(AudioTrim.TRIMMED_END, AudioTrim.apply(store, note, 0, endAtMs));
     Test.assertEqual(3, note.chunks);
     var last = NoteStorage.readChunk(note.id, 2) as Lang.ByteArray;
-    Test.assertEqual(312 + 1500 * 48, AudioTrim.granuleAt(last, 0));
-    Test.assert((last[5] & 0x04) != 0);
+    Test.assertEqual(
+        TEST_OPUS_PRE_SKIP + endAtMs * TEST_OPUS_GRANULES_PER_MS,
+        AudioTrim.granuleAt(last, 0)
+    );
+    Test.assert((last[AudioTrim.OGG_FLAGS_OFFSET] & AudioTrim.OGG_FLAG_EOS) != 0);
     Test.assert(validOggPage(last, 0));
     store.remove(note);
     return true;
@@ -238,19 +257,23 @@ function opusEndTrimWithinFinalPage(logger as Test.Logger) as Lang.Boolean {
 (:test)
 function opusEndTrimDropsFinalPage(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
-    var note = opusNote(store);
+    var note = twoPageOpusNote(store);
     var bytes = note.bytes;
     var dropped = (NoteStorage.readChunk(note.id, 2) as Lang.ByteArray).size();
+    var endAtMs = 500;
     Test.assertEqual(
         AudioTrim.TRIMMED_START | AudioTrim.TRIMMED_END,
-        AudioTrim.apply(store, note, 350, 500)
+        AudioTrim.apply(store, note, 350, endAtMs)
     );
     Test.assertEqual(2, note.chunks);
     Test.assertEqual(bytes - dropped, note.bytes);
     Test.assert(NoteStorage.readChunk(note.id, 2) == null);
     var last = NoteStorage.readChunk(note.id, 1) as Lang.ByteArray;
-    Test.assertEqual(312 + 500 * 48, AudioTrim.granuleAt(last, 0));
-    Test.assert((last[5] & 0x04) != 0);
+    Test.assertEqual(
+        TEST_OPUS_PRE_SKIP + endAtMs * TEST_OPUS_GRANULES_PER_MS,
+        AudioTrim.granuleAt(last, 0)
+    );
+    Test.assert((last[AudioTrim.OGG_FLAGS_OFFSET] & AudioTrim.OGG_FLAG_EOS) != 0);
     Test.assert(validOggPage(last, 0));
     Test.assert(validOggPage(NoteStorage.readChunk(note.id, 0) as Lang.ByteArray, 0));
     store.remove(note);
@@ -272,28 +295,38 @@ function malformedOpusIsLeftAlone(logger as Test.Logger) as Lang.Boolean {
 function wavTrimCutsBothEnds(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
     var note = store.create(testFormat(), "wav", NOTE_RECORDING);
-    // 8 kHz 16-bit mono: 16000 bytes per second, 1 s of audio in four windows.
     var first = [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45,
         0x66, 0x6d, 0x74, 0x20, 16, 0, 0, 0, 1, 0, 1, 0, 0x40, 0x1f, 0, 0,
         0x80, 0x3e, 0, 0, 2, 0, 16, 0, 0x64, 0x61, 0x74, 0x61, 0, 0, 0, 0]b;
-    AudioTrim.put32(first, 4, 16036);
-    AudioTrim.put32(first, 40, 16000);
-    first.addAll(new [4000]b);
+    var headerBytes = first.size();
+    var dataSizeOffset = headerBytes - AudioTrim.UINT32_BYTES;
+    var windowCount = 4;
+    var pcmBytesPerWindow = 4000;
+    var pcmBytes = windowCount * pcmBytesPerWindow;
+    AudioTrim.put32(first, AudioTrim.RIFF_SIZE_OFFSET, headerBytes + pcmBytes - AudioTrim.RIFF_PAYLOAD_OFFSET);
+    AudioTrim.put32(first, dataSizeOffset, pcmBytes);
+    first.addAll(new [pcmBytesPerWindow]b);
     store.append(note, first);
-    for (var i = 0; i < 3; i++) {
-        store.append(note, new [4000]b);
+    for (var i = 1; i < windowCount; i++) {
+        store.append(note, new [pcmBytesPerWindow]b);
     }
     Test.assertEqual(
         AudioTrim.TRIMMED_START | AudioTrim.TRIMMED_END,
         AudioTrim.apply(store, note, 100, 900)
     );
-    Test.assertEqual(4, note.chunks);
-    Test.assertEqual(44 + 12800, note.bytes);
+    var expectedPcmBytes = 12800;
+    var expectedEdgeWindowBytes = 2400;
+    Test.assertEqual(windowCount, note.chunks);
+    Test.assertEqual(headerBytes + expectedPcmBytes, note.bytes);
     var header = NoteStorage.readChunk(note.id, 0) as Lang.ByteArray;
-    Test.assertEqual(44 + 2400, header.size());
-    Test.assertEqual(12836, AudioTrim.u32(header, 4));
-    Test.assertEqual(12800, AudioTrim.u32(header, 40));
-    Test.assertEqual(2400, (NoteStorage.readChunk(note.id, 3) as Lang.ByteArray).size());
+    Test.assertEqual(headerBytes + expectedEdgeWindowBytes, header.size());
+    Test.assertEqual(
+        headerBytes + expectedPcmBytes - AudioTrim.RIFF_PAYLOAD_OFFSET,
+        AudioTrim.u32(header, AudioTrim.RIFF_SIZE_OFFSET)
+    );
+    Test.assertEqual(expectedPcmBytes, AudioTrim.u32(header, dataSizeOffset));
+    var last = NoteStorage.readChunk(note.id, windowCount - 1) as Lang.ByteArray;
+    Test.assertEqual(expectedEdgeWindowBytes, last.size());
     store.remove(note);
     return true;
 }

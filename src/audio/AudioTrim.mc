@@ -1,23 +1,47 @@
 import Toybox.Audio;
 import Toybox.Lang;
 
-// Removes the start and end feedback from a finished recording in place.
 module AudioTrim {
     const TRIMMED_START = 1;
     const TRIMMED_END = 2;
-    const OPUS_SAMPLES_PER_MS = 48;
+
+    const OPUS_GRANULES_PER_MS = 48;
+    const OPUS_HEAD_MIN_BYTES = 19;
+    const OPUS_PRE_SKIP_OFFSET = 10;
     const MAX_PRE_SKIP = 65535;
-    const OGG_HEADER = 27;
+
+    const OGG_HEADER_BYTES = 27;
+    const OGG_CAPTURE_BYTE = 0x4f;
+    const OGG_VERSION_OFFSET = 4;
+    const OGG_FLAGS_OFFSET = 5;
+    const OGG_GRANULE_OFFSET = 6;
+    const OGG_GRANULE_HIGH_OFFSET = 10;
+    const OGG_CHECKSUM_OFFSET = 22;
+    const OGG_SEGMENT_COUNT_OFFSET = 26;
     const OGG_FLAG_BOS = 0x02;
     const OGG_FLAG_EOS = 0x04;
     const OGG_CRC_POLY = 0x04c11db7;
+    const OGG_CRC_TABLE_SIZE = 256;
+    const BITS_PER_BYTE = 8;
+    const CRC_TOP_BYTE_SHIFT = 24;
     const NO_GRANULE = -1;
     const BAD_GRANULE = -2;
 
+    const RIFF_HEADER_BYTES = 12;
+    const RIFF_SIZE_OFFSET = 4;
+    const RIFF_PAYLOAD_OFFSET = 8;
+    const RIFF_CHUNK_HEADER_BYTES = 8;
+    const RIFF_CHUNK_SIZE_OFFSET = 4;
+    const WAV_FORMAT_BYTES = 16;
+    const WAV_BYTE_RATE_OFFSET = 8;
+    const WAV_BLOCK_ALIGN_OFFSET = 12;
+    const WAV_BITS_PER_SAMPLE_OFFSET = 14;
+    const WAV_UNSIGNED_PCM_SILENCE = 0x80;
+    const UINT32_BYTES = 4;
+    const MS_PER_SECOND = 1000;
+
     var crcTable as Lang.Array<Lang.Number>? = null;
 
-    // Drops startMs from the beginning and everything after endAtMs (when set).
-    // Returns TRIMMED_START and/or TRIMMED_END for the parts that changed.
     function apply(
         store as Notes,
         note as Note,
@@ -27,18 +51,17 @@ module AudioTrim {
         if (note.chunks == 0 || note.bytes == 0 || (startMs <= 0 && endAtMs == null)) {
             return 0;
         }
-        var f = note.format;
-        if (f.container == Audio.CONTAINER_OGG && f.codec == Audio.CODEC_OPUS) {
+        var format = note.format;
+        if (format.container == Audio.CONTAINER_OGG && format.codec == Audio.CODEC_OPUS) {
             return trimOpus(store, note, startMs, endAtMs);
         }
-        if (f.container == Audio.CONTAINER_WAV && f.codec == Audio.CODEC_LPCM) {
+        if (format.container == Audio.CONTAINER_WAV && format.codec == Audio.CODEC_LPCM) {
             return trimWav(store, note, startMs, endAtMs);
         }
         return 0;
     }
 
-    // Ogg Opus: raise the pre-skip in OpusHead to drop samples at the start and
-    // lower the final granule position to drop samples at the end (RFC 7845).
+    // RFC 7845 uses OpusHead pre-skip and the final granule position to trim playback.
     function trimOpus(
         store as Notes,
         note as Note,
@@ -54,21 +77,22 @@ module AudioTrim {
             Log.warn("Trim recording", "no OpusHead page");
             return 0;
         }
-        var preSkip = u16(first, head + 10);
+        var preSkip = u16(first, head + OPUS_PRE_SKIP_OFFSET);
         var result = 0;
-        if (endAtMs != null && trimOpusEnd(store, note, preSkip + endAtMs * OPUS_SAMPLES_PER_MS)) {
+        if (endAtMs != null && trimOpusEnd(store, note, preSkip + endAtMs * OPUS_GRANULES_PER_MS)) {
             result |= TRIMMED_END;
         }
         if (startMs > 0) {
-            // Re-read: the end trim may have rewritten the first chunk.
+            // End trimming can rewrite the first chunk.
             first = NoteStorage.readChunk(note.id, 0);
             if (first != null && opusHeadOffset(first) == head) {
-                var raised = preSkip + startMs * OPUS_SAMPLES_PER_MS;
+                var raised = preSkip + startMs * OPUS_GRANULES_PER_MS;
                 if (raised > MAX_PRE_SKIP) {
                     raised = MAX_PRE_SKIP;
                 }
-                first[head + 10] = raised & 0xff;
-                first[head + 11] = (raised >> 8) & 0xff;
+                var preSkipAt = head + OPUS_PRE_SKIP_OFFSET;
+                first[preSkipAt] = raised & 0xff;
+                first[preSkipAt + 1] = (raised >> BITS_PER_BYTE) & 0xff;
                 seal(first, 0, pageLength(first, 0) as Lang.Number);
                 NoteStorage.writeChunk(note.id, 0, first);
                 result |= TRIMMED_START;
@@ -77,14 +101,13 @@ module AudioTrim {
         return result;
     }
 
-    // Offset of the OpusHead packet in the first Ogg page, or null.
     function opusHeadOffset(data as Lang.ByteArray) as Lang.Number? {
         var length = pageLength(data, 0);
-        if (length == null || (data[5] & OGG_FLAG_BOS) == 0) {
+        if (length == null || (data[OGG_FLAGS_OFFSET] & OGG_FLAG_BOS) == 0) {
             return null;
         }
-        var body = OGG_HEADER + data[26];
-        if (length - body < 19 || !hasTag(data, body, "OpusHead")) {
+        var body = OGG_HEADER_BYTES + data[OGG_SEGMENT_COUNT_OFFSET];
+        if (length - body < OPUS_HEAD_MIN_BYTES || !hasTag(data, body, "OpusHead")) {
             return null;
         }
         return body;
@@ -95,7 +118,6 @@ module AudioTrim {
         if (!tail.load()) {
             return false;
         }
-        // Positions are absolute file offsets.
         var end = note.bytes;
         var lastStart = tail.pageEndingAt(end);
         if (lastStart == null) {
@@ -105,7 +127,6 @@ module AudioTrim {
         while (true) {
             var granule = granuleAt(tail.data, lastStart - tail.base);
             if (granule < 0 || target >= granule) {
-                // Nothing to cut, or the stream does not allow it.
                 return false;
             }
             var previousStart = tail.pageEndingAt(lastStart);
@@ -117,25 +138,21 @@ module AudioTrim {
                 return false;
             }
             if (target >= previousGranule) {
-                // End trimming within the final page.
                 setGranule(tail.data, lastStart - tail.base, target);
                 break;
             }
-            // The target lies before this page: drop it and end on the previous one.
             end = lastStart;
             lastStart = previousStart;
         }
         var at = lastStart - tail.base;
-        tail.data[at + 5] = tail.data[at + 5] | OGG_FLAG_EOS;
+        tail.data[at + OGG_FLAGS_OFFSET] |= OGG_FLAG_EOS;
         seal(tail.data, at, end - lastStart);
         var count = note.chunks;
-        tail.store(end);
-        commit(store, note, count);
+        tail.storeThrough(end);
+        saveAndDeleteTrailingChunks(store, note, count);
         return true;
     }
 
-    // WAV: cut whole samples. The start is cut from the first window and any
-    // remainder in later windows is silenced, so window indices stay stable.
     function trimWav(
         store as Notes,
         note as Note,
@@ -151,10 +168,9 @@ module AudioTrim {
             Log.warn("Trim recording", "unknown WAV header");
             return 0;
         }
-        var dataOffset = info[0];
-        var byteRate = info[1];
-        var block = info[2];
-        var silence = info[3];
+        var dataOffset = info.dataOffset;
+        var byteRate = info.byteRate;
+        var block = info.blockAlign;
         var startBytes = alignDown(bytesFor(startMs, byteRate), block);
         var available = note.bytes - dataOffset;
         var endBytes = available;
@@ -174,7 +190,7 @@ module AudioTrim {
             truncate(note, dataOffset + endBytes);
             result |= TRIMMED_END;
         }
-        // Re-read: truncation may have rewritten the first window.
+        // Truncation can rewrite the first chunk.
         first = NoteStorage.readChunk(note.id, 0);
         if (first == null) {
             return result;
@@ -188,46 +204,56 @@ module AudioTrim {
             first = first.slice(0, dataOffset);
             first.addAll(rest);
             note.bytes -= cut;
-            silenceFrom(note, 1, startBytes - cut, silence);
+            // Silence the rest of the leading audio to keep later chunk indices stable.
+            silenceFrom(note, 1, startBytes - cut, info.silenceByte);
             result |= TRIMMED_START;
         }
-        updateSize(first, 4, oldBytes - 8, note.bytes - 8);
-        updateSize(first, dataOffset - 4, oldBytes - dataOffset, note.bytes - dataOffset);
+        updateFinalizedSize(
+            first,
+            RIFF_SIZE_OFFSET,
+            oldBytes - RIFF_PAYLOAD_OFFSET,
+            note.bytes - RIFF_PAYLOAD_OFFSET
+        );
+        updateFinalizedSize(first, dataOffset - UINT32_BYTES, oldBytes - dataOffset, note.bytes - dataOffset);
         NoteStorage.writeChunk(note.id, 0, first);
-        commit(store, note, oldCount);
+        saveAndDeleteTrailingChunks(store, note, oldCount);
         return result;
     }
 
-    // [data offset, byte rate, block align, silence byte] from a RIFF header.
-    function wavInfo(data as Lang.ByteArray) as Lang.Array<Lang.Number>? {
-        if (data.size() < 12 || !hasTag(data, 0, "RIFF") || !hasTag(data, 8, "WAVE")) {
+    function wavInfo(data as Lang.ByteArray) as WavInfo? {
+        if (
+            data.size() < RIFF_HEADER_BYTES ||
+            !hasTag(data, 0, "RIFF") ||
+            !hasTag(data, RIFF_PAYLOAD_OFFSET, "WAVE")
+        ) {
             return null;
         }
         var byteRate = 0;
         var block = 0;
         var bits = 0;
-        var at = 12;
-        while (at + 8 <= data.size()) {
-            var size = u32(data, at + 4);
-            if (hasTag(data, at, "fmt ") && at + 24 <= data.size()) {
-                byteRate = u32(data, at + 16);
-                block = u16(data, at + 20);
-                bits = u16(data, at + 22);
+        var at = RIFF_HEADER_BYTES;
+        while (at + RIFF_CHUNK_HEADER_BYTES <= data.size()) {
+            var body = at + RIFF_CHUNK_HEADER_BYTES;
+            var size = u32(data, at + RIFF_CHUNK_SIZE_OFFSET);
+            if (hasTag(data, at, "fmt ") && body + WAV_FORMAT_BYTES <= data.size()) {
+                byteRate = u32(data, body + WAV_BYTE_RATE_OFFSET);
+                block = u16(data, body + WAV_BLOCK_ALIGN_OFFSET);
+                bits = u16(data, body + WAV_BITS_PER_SAMPLE_OFFSET);
             } else if (hasTag(data, at, "data")) {
                 if (byteRate <= 0 || block <= 0) {
                     return null;
                 }
-                return [at + 8, byteRate, block, bits == 8 ? 0x80 : 0] as Lang.Array<Lang.Number>;
+                var silenceByte = bits == BITS_PER_BYTE ? WAV_UNSIGNED_PCM_SILENCE : 0;
+                return new WavInfo(body, byteRate, block, silenceByte);
             }
             if (size < 0) {
                 return null;
             }
-            at += 8 + size + (size & 1);
+            at = body + size + (size & 1);
         }
         return null;
     }
 
-    // Keeps the first total bytes of the note.
     function truncate(note as Note, total as Lang.Number) as Void {
         var position = note.bytes;
         for (var index = note.chunks - 1; index >= 0; index--) {
@@ -266,43 +292,39 @@ module AudioTrim {
         }
     }
 
-    // Saves the catalogue, then removes windows past the new end.
-    function commit(store as Notes, note as Note, oldCount as Lang.Number) as Void {
+    function saveAndDeleteTrailingChunks(store as Notes, note as Note, oldCount as Lang.Number) as Void {
         store.save();
         for (var index = note.chunks; index < oldCount; index++) {
             NoteStorage.deleteChunk(note.id, index);
         }
     }
 
-    // Size fields hold real values only when the header was finalized.
-    function updateSize(
+    function updateFinalizedSize(
         data as Lang.ByteArray,
         offset as Lang.Number,
         expected as Lang.Number,
         value as Lang.Number
     ) as Void {
-        if (offset >= 0 && offset + 4 <= data.size() && u32(data, offset) == expected) {
+        if (offset >= 0 && offset + UINT32_BYTES <= data.size() && u32(data, offset) == expected) {
             put32(data, offset, value);
         }
     }
 
     function bytesFor(ms as Lang.Number, byteRate as Lang.Number) as Lang.Number {
-        return (ms / 1000) * byteRate + ((ms % 1000) * byteRate) / 1000;
+        return (ms / MS_PER_SECOND) * byteRate + ((ms % MS_PER_SECOND) * byteRate) / MS_PER_SECOND;
     }
 
     function alignDown(value as Lang.Number, block as Lang.Number) as Lang.Number {
         return value <= 0 ? 0 : value - (value % block);
     }
 
-    // Start of the Ogg page that ends exactly at end, searching backwards from
-    // the offset highest, or null.
     function pageEndingAt(
         data as Lang.ByteArray,
         end as Lang.Number,
         highest as Lang.Number
     ) as Lang.Number? {
         for (var at = highest; at >= 0; at--) {
-            if (data[at] == 0x4f && pageLength(data, at) == end - at) {
+            if (data[at] == OGG_CAPTURE_BYTE && pageLength(data, at) == end - at) {
                 return at;
             }
         }
@@ -310,26 +332,28 @@ module AudioTrim {
     }
 
     function pageLength(data as Lang.ByteArray, at as Lang.Number) as Lang.Number? {
-        if (at + OGG_HEADER > data.size() || !hasTag(data, at, "OggS") || data[at + 4] != 0) {
+        if (
+            at + OGG_HEADER_BYTES > data.size() ||
+            !hasTag(data, at, "OggS") ||
+            data[at + OGG_VERSION_OFFSET] != 0
+        ) {
             return null;
         }
-        var segments = data[at + 26];
-        var header = OGG_HEADER + segments;
+        var segments = data[at + OGG_SEGMENT_COUNT_OFFSET];
+        var header = OGG_HEADER_BYTES + segments;
         if (at + header > data.size()) {
             return null;
         }
         var length = header;
         for (var i = 0; i < segments; i++) {
-            length += data[at + OGG_HEADER + i];
+            length += data[at + OGG_HEADER_BYTES + i];
         }
         return at + length <= data.size() ? length : null;
     }
 
-    // Granule position, NO_GRANULE when no packet ends on the page, or
-    // BAD_GRANULE when it does not fit a Number.
     function granuleAt(data as Lang.ByteArray, at as Lang.Number) as Lang.Number {
-        var low = u32(data, at + 6);
-        var high = u32(data, at + 10);
+        var low = u32(data, at + OGG_GRANULE_OFFSET);
+        var high = u32(data, at + OGG_GRANULE_HIGH_OFFSET);
         if (low == -1 && high == -1) {
             return NO_GRANULE;
         }
@@ -337,23 +361,23 @@ module AudioTrim {
     }
 
     function setGranule(data as Lang.ByteArray, at as Lang.Number, value as Lang.Number) as Void {
-        put32(data, at + 6, value);
-        put32(data, at + 10, 0);
+        put32(data, at + OGG_GRANULE_OFFSET, value);
+        put32(data, at + OGG_GRANULE_HIGH_OFFSET, 0);
     }
 
-    // Recomputes the page checksum after an edit.
     function seal(data as Lang.ByteArray, at as Lang.Number, length as Lang.Number) as Void {
-        put32(data, at + 22, 0);
-        put32(data, at + 22, crc(data, at, length));
+        var checksumAt = at + OGG_CHECKSUM_OFFSET;
+        put32(data, checksumAt, 0);
+        put32(data, checksumAt, crc(data, at, length));
     }
 
     function crc(data as Lang.ByteArray, at as Lang.Number, length as Lang.Number) as Lang.Number {
         var table = crcTable;
         if (table == null) {
-            table = new [256] as Lang.Array<Lang.Number>;
-            for (var i = 0; i < 256; i++) {
-                var r = i << 24;
-                for (var bit = 0; bit < 8; bit++) {
+            table = new [OGG_CRC_TABLE_SIZE] as Lang.Array<Lang.Number>;
+            for (var i = 0; i < OGG_CRC_TABLE_SIZE; i++) {
+                var r = i << CRC_TOP_BYTE_SHIFT;
+                for (var bit = 0; bit < BITS_PER_BYTE; bit++) {
                     r = r < 0 ? (r << 1) ^ OGG_CRC_POLY : r << 1;
                 }
                 table[i] = r;
@@ -362,7 +386,7 @@ module AudioTrim {
         }
         var value = 0;
         for (var i = at; i < at + length; i++) {
-            value = (value << 8) ^ table[((value >> 24) ^ data[i]) & 0xff];
+            value = (value << BITS_PER_BYTE) ^ table[((value >> CRC_TOP_BYTE_SHIFT) ^ data[i]) & 0xff];
         }
         return value;
     }
@@ -396,7 +420,6 @@ module AudioTrim {
     }
 }
 
-// The trailing windows of an Ogg note, loaded backwards as far as needed.
 class OggTail {
     const MAX_BYTES = 32768;
     var note as Note;
@@ -412,12 +435,10 @@ class OggTail {
     }
 
     function load() as Lang.Boolean {
-        return extend() > 0;
+        return prependChunk() > 0;
     }
 
-    // Prepends the previous window and returns its size, or 0 at the start,
-    // the size cap or a missing window.
-    function extend() as Lang.Number {
+    function prependChunk() as Lang.Number {
         if (first == 0 || data.size() >= MAX_BYTES) {
             return 0;
         }
@@ -436,38 +457,37 @@ class OggTail {
         return size;
     }
 
-    // Absolute start of the page that ends at the absolute offset end.
-    function pageEndingAt(end as Lang.Number) as Lang.Number? {
-        var at = AudioTrim.pageEndingAt(data, end - base, end - base - AudioTrim.OGG_HEADER);
+    function pageEndingAt(endOffset as Lang.Number) as Lang.Number? {
+        var at = AudioTrim.pageEndingAt(
+            data, endOffset - base, endOffset - base - AudioTrim.OGG_HEADER_BYTES
+        );
         while (at == null) {
-            var added = extend();
+            var added = prependChunk();
             if (added == 0) {
                 return null;
             }
-            // Only the newly loaded bytes still need a look.
-            var highest = end - base - AudioTrim.OGG_HEADER;
+            var highest = endOffset - base - AudioTrim.OGG_HEADER_BYTES;
             if (highest > added - 1) {
                 highest = added - 1;
             }
-            at = AudioTrim.pageEndingAt(data, end - base, highest);
+            at = AudioTrim.pageEndingAt(data, endOffset - base, highest);
         }
         return (at as Lang.Number) + base;
     }
 
-    // Writes the loaded windows back, keeping bytes before the absolute end.
-    function store(end as Lang.Number) as Void {
+    function storeThrough(endOffset as Lang.Number) as Void {
         var position = base;
         var count = first;
-        for (var i = 0; i < sizes.size() && position < end; i++) {
+        for (var i = 0; i < sizes.size() && position < endOffset; i++) {
             var stop = position + sizes[i];
-            if (stop > end) {
-                stop = end;
+            if (stop > endOffset) {
+                stop = endOffset;
             }
             NoteStorage.writeChunk(note.id, first + i, data.slice(position - base, stop - base));
             position = stop;
             count = first + i + 1;
         }
         note.chunks = count;
-        note.bytes = end;
+        note.bytes = endOffset;
     }
 }
