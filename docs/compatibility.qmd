@@ -26,4 +26,4 @@ The watch app has builds for these device families.
 
 ## Watch storage
 
-You can keep up to 40 notes on your watch. If storage fills or a recording is interrupted, Voicenotes keeps any audio it already saved and marks the note **Partial / interrupted**. To free space, [delete a recording you no longer need](index.qmd#listen-to-or-delete-a-note).
+You can keep as many notes as your watch’s app storage holds. If storage fills or a recording is interrupted, Voicenotes keeps any audio it already saved and marks the note **Partial / interrupted**. To free space, [delete a recording you no longer need](index.qmd#listen-to-or-delete-a-note).

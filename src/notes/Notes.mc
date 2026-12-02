@@ -34,9 +34,6 @@ class Notes {
         extension as Lang.String,
         state as NoteState
     ) as Note {
-        if (items.size() >= 40) {
-            throw new Lang.InvalidValueException("Storage full");
-        }
         var seq = Application.Storage.getValue(SEQUENCE_KEY);
         if (!(seq instanceof Lang.Number)) {
             seq = 0;
