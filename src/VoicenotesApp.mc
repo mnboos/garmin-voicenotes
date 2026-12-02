@@ -369,6 +369,7 @@ class VoicenotesApp extends Application.AppBase {
         addSettingToggle(menu, "Sound at start", SETTING_SOUND_ON_START);
         addSettingToggle(menu, "Sound at end", SETTING_SOUND_ON_STOP);
         addSettingToggle(menu, "Auto-save", SETTING_AUTO_SAVE);
+        addSettingToggle(menu, "Noise filter", SETTING_NOISE_FILTER);
         menu.addItem(
             new WatchUi.MenuItem(
                 "Max length",

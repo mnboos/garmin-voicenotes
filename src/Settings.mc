@@ -8,6 +8,7 @@ enum ToggleSetting {
     SETTING_BACKGROUND_PHONE_SYNC = "backgroundPhoneSync",
     SETTING_AUTO_RECORD = "autoRecord",
     SETTING_AUTO_SAVE = "autoSave",
+    SETTING_NOISE_FILTER = "noiseFilter",
     SETTING_VIBRATE_ON_RECORD = "vibrateOnRecord",
     SETTING_VIBRATE_ON_STOP = "vibrateOnStop",
     SETTING_SOUND_ON_START = "soundOnStart",

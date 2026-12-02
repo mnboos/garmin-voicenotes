@@ -13,7 +13,7 @@ Record a voice note on your Garmin watch and listen to it right on your wrist. Y
 2. Press **START** or tap the microphone to record.
 3. Press **START** or **BACK**, or tap the stop icon, to save.
 
-Recordings stop after one minute by default. In **Saved notes → Settings**, you can change **Max length**, turn on **Auto-record**, or adjust vibration.
+Recordings stop after one minute by default. In **Saved notes → Settings**, you can change **Max length**, turn on **Auto-record**, turn on **Noise filter**, or adjust vibration. **Noise filter** is off by default. Watches without noise reduction ignore it.
 
 New recordings use mono audio.
 

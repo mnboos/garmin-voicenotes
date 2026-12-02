@@ -65,7 +65,7 @@ class Recorder {
                 :format => format,
                 :windowSize => 4096,
                 :windowFilledBehavior => Audio.Capture.WINDOW_FILLED_CONTINUE,
-                :filters => []
+                :filters => captureFilters()
             });
             var state = !Settings.readToggle(SETTING_AUTO_SAVE) ? NOTE_DRAFT : NOTE_RECORDING;
             var ext = format[:containerFormat] == Audio.CONTAINER_OGG ? "ogg" : "wav";
@@ -86,6 +86,17 @@ class Recorder {
             markInterrupted();
         }
         WatchUi.requestUpdate();
+    }
+    // Noise reduction is opt-in and skipped on watches that do not offer it.
+    function captureFilters() as Lang.Array<Audio.Capture.Filter> {
+        var noiseReduction = Audio.Capture.FILTER_NREC;
+        if (
+            Settings.readToggle(SETTING_NOISE_FILTER) &&
+            Audio.Capture.getSupportedFilters().indexOf(noiseReduction) >= 0
+        ) {
+            return [noiseReduction];
+        }
+        return [];
     }
     function supportedFormat() as Audio.AudioFormat? {
         var opus = {
