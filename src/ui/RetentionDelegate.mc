@@ -1,7 +1,7 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-class AfterSyncDelegate extends WatchUi.Menu2InputDelegate {
+class RetentionDelegate extends WatchUi.Menu2InputDelegate {
     var app as VoicenotesApp;
     var parent as WatchUi.MenuItem;
     function initialize(owner as VoicenotesApp, item as WatchUi.MenuItem) {
@@ -14,8 +14,8 @@ class AfterSyncDelegate extends WatchUi.Menu2InputDelegate {
         if (!(days instanceof Lang.Number)) {
             return;
         }
-        Settings.setAfterSync(days);
-        parent.setSubLabel(app.afterSyncLabel(days));
+        Settings.setRetentionDays(days);
+        parent.setSubLabel(app.retentionLabel(days));
         app.cleanupTicks = 0;
         WatchUi.popView(WatchUi.SLIDE_DOWN);
     }

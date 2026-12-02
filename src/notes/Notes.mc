@@ -121,7 +121,7 @@ class Notes {
         finishRemoval(note);
     }
     function removeSynced(now as Lang.Number) as Void {
-        var days = Settings.afterSync();
+        var days = Settings.retentionDays();
         var changed = false;
         for (var i = items.size() - 1; i >= 0; i--) {
             var note = items[i];

@@ -10,5 +10,5 @@ enum MenuAction {
     MENU_EMPTY,
     MENU_SETTINGS,
     MENU_MAX_LENGTH,
-    MENU_AFTER_SYNC
+    MENU_RETENTION
 }

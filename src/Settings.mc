@@ -20,7 +20,7 @@ module Settings {
     const MAX_SECONDS = "maxSeconds";
     const SERVER_URL = "serverUrl";
     const SERVER_TOKEN = "serverToken";
-    const AFTER_SYNC = "afterSync";
+    const RETENTION_DAYS = "retentionDays";
 
     function readToggle(key as ToggleSetting) as Lang.Boolean {
         var value = Application.Properties.getValue(key);
@@ -59,13 +59,13 @@ module Settings {
         Application.Properties.setValue(MAX_SECONDS, seconds);
     }
 
-    function afterSync() as Lang.Number {
-        var value = Application.Properties.getValue(AFTER_SYNC);
+    function retentionDays() as Lang.Number {
+        var value = Application.Properties.getValue(RETENTION_DAYS);
         return value instanceof Lang.Number ? value : -1;
     }
 
-    function setAfterSync(days as Lang.Number) as Void {
-        Application.Properties.setValue(AFTER_SYNC, days);
+    function setRetentionDays(days as Lang.Number) as Void {
+        Application.Properties.setValue(RETENTION_DAYS, days);
     }
 
     function serverUrl(slot as Lang.Number) as Lang.String? {

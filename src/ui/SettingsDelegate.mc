@@ -13,8 +13,8 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             app.showLengths(item);
             return;
         }
-        if (key == MENU_AFTER_SYNC) {
-            app.showAfterSync(item);
+        if (key == MENU_RETENTION) {
+            app.showRetention(item);
             return;
         }
         var setting = toggleForId(key);

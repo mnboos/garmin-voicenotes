@@ -155,14 +155,14 @@ function previouslyInterruptedNoteReclaimsUncommittedWindow(logger as Test.Logge
 }
 
 (:test)
-function syncedNoteFollowsAfterSyncSetting(logger as Test.Logger) as Lang.Boolean {
+function syncedNoteFollowsRetentionSetting(logger as Test.Logger) as Lang.Boolean {
     enableTestUpload();
     var store = new Notes();
     var note = queuedNote(store);
     var url = (SyncTargets.get(0) as SyncTarget).url;
     var day = 86400;
 
-    Settings.setAfterSync(30);
+    Settings.setRetentionDays(30);
     store.removeSynced(day);
     Test.assertEqual(0, note.synced);
 
@@ -172,24 +172,24 @@ function syncedNoteFollowsAfterSyncSetting(logger as Test.Logger) as Lang.Boolea
     store.removeSynced(30 * day);
     Test.assert(store.items.indexOf(note) >= 0);
 
-    Settings.setAfterSync(-1);
+    Settings.setRetentionDays(-1);
     store.removeSynced(40 * day);
     Test.assert(store.items.indexOf(note) >= 0);
 
-    Settings.setAfterSync(30);
+    Settings.setRetentionDays(30);
     store.removeSynced(31 * day);
     Test.assertEqual(-1, store.items.indexOf(note));
 
     // The phone has it, but the receiver still waits for automatic upload.
     note = queuedNote(store);
     NoteStorage.savePhoneReceipt(note.id);
-    Settings.setAfterSync(0);
+    Settings.setRetentionDays(0);
     store.removeSynced(day);
     Test.assert(store.items.indexOf(note) >= 0);
 
     SyncTargets.save(note, {0 => [url, SyncTargets.COMPLETE, false, 0]});
     store.removeSynced(day);
     Test.assertEqual(-1, store.items.indexOf(note));
-    Settings.setAfterSync(-1);
+    Settings.setRetentionDays(-1);
     return true;
 }

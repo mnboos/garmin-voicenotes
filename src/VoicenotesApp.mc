@@ -400,8 +400,8 @@ class VoicenotesApp extends Application.AppBase {
         menu.addItem(
             new WatchUi.MenuItem(
                 "After sync",
-                afterSyncLabel(Settings.afterSync()),
-                MENU_AFTER_SYNC,
+                retentionLabel(Settings.retentionDays()),
+                MENU_RETENTION,
                 null
             )
         );
@@ -448,25 +448,25 @@ class VoicenotesApp extends Application.AppBase {
         }
         WatchUi.pushView(menu, new LengthDelegate(self, parent), WatchUi.SLIDE_UP);
     }
-    const AFTER_SYNC = [-1, 0, 30];
-    function afterSyncLabel(days as Lang.Number) as Lang.String {
+    const RETENTION_PERIODS = [-1, 0, 30];
+    function retentionLabel(days as Lang.Number) as Lang.String {
         if (days < 0) {
             return "Keep on watch";
         }
         return days == 0 ? "Delete" : "Delete after " + days + " days";
     }
     (:typecheck(disableBackgroundCheck))
-    function showAfterSync(parent as WatchUi.MenuItem) as Void {
-        var selected = AFTER_SYNC.indexOf(Settings.afterSync());
+    function showRetention(parent as WatchUi.MenuItem) as Void {
+        var selected = RETENTION_PERIODS.indexOf(Settings.retentionDays());
         var menu = new WatchUi.Menu2({
             :title => "After sync",
             :focus => selected < 0 ? 0 : selected
         });
-        for (var i = 0; i < AFTER_SYNC.size(); i++) {
-            var days = AFTER_SYNC[i];
-            menu.addItem(new WatchUi.MenuItem(afterSyncLabel(days), null, days, null));
+        for (var i = 0; i < RETENTION_PERIODS.size(); i++) {
+            var days = RETENTION_PERIODS[i];
+            menu.addItem(new WatchUi.MenuItem(retentionLabel(days), null, days, null));
         }
-        WatchUi.pushView(menu, new AfterSyncDelegate(self, parent), WatchUi.SLIDE_UP);
+        WatchUi.pushView(menu, new RetentionDelegate(self, parent), WatchUi.SLIDE_UP);
     }
     (:typecheck(disableBackgroundCheck))
     function toggle() as Void {
