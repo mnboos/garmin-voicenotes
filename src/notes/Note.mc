@@ -25,6 +25,7 @@ class Note {
     var bytes as Lang.Number = 0;
     var seconds as Lang.Number = 0;
     var uploaded as Lang.Boolean = false;
+    var synced as Lang.Number = 0;
 
     function initialize(
         id as Lang.String,
@@ -166,6 +167,8 @@ module NoteStorage {
         note.chunks = requiredNumber(record, "chunks");
         var uploaded = record["uploaded"];
         note.uploaded = uploaded instanceof Lang.Boolean && uploaded;
+        var synced = FieldDecode.number(record["synced"]);
+        note.synced = synced != null ? synced : 0;
         return note;
     }
 
@@ -173,21 +176,20 @@ module NoteStorage {
         var records = [] as Lang.Array<Application.Storage.ValueType>;
         for (var i = 0; i < notes.size(); i++) {
             var note = notes[i];
-            var record =
+            records.add(
                 ({
                     "id" => note.id,
                     "created" => note.created,
                     "chunks" => note.chunks,
                     "bytes" => note.bytes,
                     "seconds" => note.seconds,
+                    "synced" => note.synced,
+                    "uploaded" => note.uploaded,
                     "state" => note.state,
                     "extension" => note.extension,
                     "format" => note.format.toArray()
-                }) as StoredNoteRecord;
-            if (note.uploaded) {
-                record["uploaded"] = true;
-            }
-            records.add(record);
+                }) as StoredNoteRecord
+            );
         }
         Application.Storage.setValue(CATALOGUE_KEY, records);
     }

@@ -25,6 +25,13 @@ Choose **Recording mode** to switch between **Mono** and **Stereo**. Mono is the
 
 To remove a recording, open it, swipe left or choose **MENU → Delete**, then select **Delete permanently**.
 
+To clean up synced recordings automatically, open **Saved notes → Settings → After sync** and choose:
+
+- **Delete** to remove a recording as soon as it is synced.
+- **Delete after 30 days** to keep synced recordings for 30 days, like a wastebin, then remove them.
+
+A recording counts as synced once your phone or a receiver has it and no receiver is still waiting for it. You can also choose this in the app settings in Garmin Connect.
+
 ## Export {#copy-a-note-off-your-watch}
 
 - [Sync to an Android phone](android-sync.qmd) from a fēnix 8.

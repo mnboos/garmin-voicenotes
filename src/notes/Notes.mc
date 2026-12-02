@@ -7,6 +7,7 @@ import Toybox.Time;
 class Notes {
     const SEQUENCE_KEY = "sequence";
     const INSTALLATION_KEY = "installation";
+    const SECONDS_PER_DAY = 86400;
 
     var items as Lang.Array<Note>;
     function initialize() {
@@ -115,6 +116,26 @@ class Notes {
             throw e;
         }
         finishRemoval(note);
+    }
+    function removeSynced(now as Lang.Number) as Void {
+        var days = Settings.retentionDays();
+        var changed = false;
+        for (var i = items.size() - 1; i >= 0; i--) {
+            var note = items[i];
+            if (!SyncTargets.delivered(note)) {
+                changed = changed || note.synced != 0;
+                note.synced = 0;
+            } else if (note.synced == 0) {
+                note.synced = now;
+                changed = true;
+            }
+            if (note.synced > 0 && days >= 0 && now - note.synced >= days * SECONDS_PER_DAY) {
+                remove(note);
+            }
+        }
+        if (changed) {
+            save();
+        }
     }
     function finishRemoval(note as Note) as Void {
         for (var i = 0; i < note.chunks; i++) {

@@ -13,6 +13,10 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             app.showLengths(item);
             return;
         }
+        if (key == MENU_RETENTION) {
+            app.showRetention(item);
+            return;
+        }
         if (key == MENU_RECORDING_MODE) {
             app.showRecordingModes(item);
             return;

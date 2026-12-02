@@ -154,6 +154,46 @@ function previouslyInterruptedNoteReclaimsUncommittedWindow(logger as Test.Logge
     return true;
 }
 
+(:test)
+function syncedNoteFollowsRetentionSetting(logger as Test.Logger) as Lang.Boolean {
+    enableTestUpload();
+    var store = new Notes();
+    var note = queuedNote(store);
+    var url = (SyncTargets.get(0) as SyncTarget).url;
+    var day = 86400;
+
+    Settings.setRetentionDays(30);
+    store.removeSynced(day);
+    Test.assertEqual(0, note.synced);
+
+    SyncTargets.save(note, {0 => [url, SyncTargets.COMPLETE, false, 0]});
+    store.removeSynced(day);
+    Test.assertEqual(day, note.synced);
+    store.removeSynced(30 * day);
+    Test.assert(store.items.indexOf(note) >= 0);
+
+    Settings.setRetentionDays(-1);
+    store.removeSynced(40 * day);
+    Test.assert(store.items.indexOf(note) >= 0);
+
+    Settings.setRetentionDays(30);
+    store.removeSynced(31 * day);
+    Test.assertEqual(-1, store.items.indexOf(note));
+
+    // The phone has it, but the receiver still waits for automatic upload.
+    note = queuedNote(store);
+    NoteStorage.savePhoneReceipt(note.id);
+    Settings.setRetentionDays(0);
+    store.removeSynced(day);
+    Test.assert(store.items.indexOf(note) >= 0);
+
+    SyncTargets.save(note, {0 => [url, SyncTargets.COMPLETE, false, 0]});
+    store.removeSynced(day);
+    Test.assertEqual(-1, store.items.indexOf(note));
+    Settings.setRetentionDays(-1);
+    return true;
+}
+
 const TEST_OPUS_PRE_SKIP = 312;
 const TEST_OPUS_GRANULES_PER_MS = 48;
 const TEST_OPUS_PAGE_MS = 1000;

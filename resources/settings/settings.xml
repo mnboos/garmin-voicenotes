@@ -33,4 +33,11 @@
         </settingConfig>
     </setting>
     <setting propertyKey="@Properties.warnBeforeEnd" title="@Strings.WarnLabel"><settingConfig type="boolean"/></setting>
+    <setting propertyKey="@Properties.retentionDays" title="@Strings.RetentionLabel">
+        <settingConfig type="list">
+            <listEntry value="-1">@Strings.RetentionKeep</listEntry>
+            <listEntry value="0">@Strings.RetentionDelete</listEntry>
+            <listEntry value="30">@Strings.Retention30d</listEntry>
+        </settingConfig>
+    </setting>
 </settings>
