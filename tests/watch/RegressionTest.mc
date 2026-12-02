@@ -153,3 +153,41 @@ function previouslyInterruptedNoteReclaimsUncommittedWindow(logger as Test.Logge
     reopened.remove(recovered);
     return true;
 }
+
+(:test)
+function syncedNoteFollowsAfterSyncSetting(logger as Test.Logger) as Lang.Boolean {
+    enableTestUpload();
+    var store = new Notes();
+    var note = queuedNote(store);
+    var primary = SyncTargets.get(0) as SyncTarget;
+    var now = 1000000;
+
+    Settings.setAfterSync(30);
+    Test.assertEqual(0, store.removeSynced(now));
+    Test.assertEqual(0, note.synced);
+
+    SyncTargets.save(note, { 0 => [primary.url, SyncTargets.COMPLETE, false, 0] });
+    Test.assertEqual(0, store.removeSynced(now));
+    Test.assertEqual(now, note.synced);
+    Test.assertEqual(now, (new Notes()).items[store.items.indexOf(note)].synced);
+    Test.assertEqual(0, store.removeSynced(now + 29 * 86400));
+
+    Settings.setAfterSync(Settings.KEEP_AFTER_SYNC);
+    Test.assertEqual(0, store.removeSynced(now + 31 * 86400));
+
+    Settings.setAfterSync(30);
+    Test.assertEqual(1, store.removeSynced(now + 30 * 86400));
+    Test.assertEqual(-1, store.items.indexOf(note));
+    Test.assert(NoteStorage.readChunk(note.id, 0) == null);
+
+    var next = queuedNote(store);
+    Settings.setAfterSync(0);
+    Test.assertEqual(0, store.removeSynced(now));
+    NoteStorage.savePhoneReceipt(next.id);
+    // The phone has it, but the receiver still waits for automatic upload.
+    Test.assertEqual(0, store.removeSynced(now));
+    SyncTargets.save(next, { 0 => [primary.url, SyncTargets.COMPLETE, false, 0] });
+    Test.assertEqual(1, store.removeSynced(now));
+    Settings.setAfterSync(Settings.KEEP_AFTER_SYNC);
+    return true;
+}

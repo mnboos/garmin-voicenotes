@@ -27,4 +27,11 @@
         </settingConfig>
     </setting>
     <setting propertyKey="@Properties.warnBeforeEnd" title="@Strings.WarnLabel"><settingConfig type="boolean"/></setting>
+    <setting propertyKey="@Properties.afterSync" title="@Strings.AfterSyncLabel">
+        <settingConfig type="list">
+            <listEntry value="-1">@Strings.AfterSyncKeep</listEntry>
+            <listEntry value="0">@Strings.AfterSyncDelete</listEntry>
+            <listEntry value="30">@Strings.AfterSync30d</listEntry>
+        </settingConfig>
+    </setting>
 </settings>

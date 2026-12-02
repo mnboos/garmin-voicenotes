@@ -25,4 +25,8 @@
     <string id="Len10m">10 minutes</string>
     <string id="Len30m">30 minutes</string>
     <string id="LenNone">No limit</string>
+    <string id="AfterSyncLabel">After a note is synced</string>
+    <string id="AfterSyncKeep">Keep it on the watch</string>
+    <string id="AfterSyncDelete">Delete it from the watch</string>
+    <string id="AfterSync30d">Delete it after 30 days</string>
 </strings>

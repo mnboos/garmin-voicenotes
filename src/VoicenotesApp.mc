@@ -32,6 +32,7 @@ class VoicenotesApp extends Application.AppBase {
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
     var autoStartPending as Lang.Boolean = false;
+    var cleanupAt as Lang.Number? = null;
     function initialize() {
         AppBase.initialize();
     }
@@ -265,8 +266,39 @@ class VoicenotesApp extends Application.AppBase {
             !browsingNotes
         ) {
             upload.tick();
+            removeSynced();
         }
         WatchUi.requestUpdate();
+    }
+    // Applies the After sync setting about once a minute while nothing uses the notes.
+    (:typecheck(disableBackgroundCheck))
+    function removeSynced() as Void {
+        var now = System.getTimer();
+        var due = cleanupAt;
+        if ((due != null && now - due < 0) || upload.busy || phoneTransferActive()) {
+            return;
+        }
+        cleanupAt = now + 60000;
+        try {
+            var removed = notes.removeSynced(Time.now().value());
+            if (removed > 0) {
+                recorder.message =
+                    "Removed " + removed + (removed == 1 ? " synced note" : " synced notes");
+            }
+        } catch (e) {
+            Log.warn("Remove synced notes", e);
+        }
+    }
+    (:typecheck(disableBackgroundCheck))
+    function phoneTransferActive() as Lang.Boolean {
+        if (self has :directSyncActive) {
+            return directSyncActive();
+        }
+        return false;
+    }
+    (:companion, :typecheck(disableBackgroundCheck))
+    function directSyncActive() as Lang.Boolean {
+        return directSync != null;
     }
     (:typecheck(disableBackgroundCheck))
     function onStop(state as Lang.Dictionary?) as Void {
@@ -388,6 +420,14 @@ class VoicenotesApp extends Application.AppBase {
                 null
             )
         );
+        menu.addItem(
+            new WatchUi.MenuItem(
+                "After sync",
+                afterSyncLabel(Settings.afterSync()),
+                MENU_AFTER_SYNC,
+                null
+            )
+        );
         if (self has :phoneSyncChanged) {
             menu.addItem(
                 new WatchUi.ToggleMenuItem(
@@ -430,6 +470,28 @@ class VoicenotesApp extends Application.AppBase {
             menu.addItem(new WatchUi.MenuItem(lengthLabel(LENGTHS[i]), null, LENGTHS[i], null));
         }
         WatchUi.pushView(menu, new LengthDelegate(self, parent), WatchUi.SLIDE_UP);
+    }
+    function afterSyncLabel(days as Lang.Number) as Lang.String {
+        if (days == Settings.KEEP_AFTER_SYNC) {
+            return "Keep on watch";
+        }
+        if (days == 0) {
+            return "Delete";
+        }
+        return "Delete after " + days + " days";
+    }
+    (:typecheck(disableBackgroundCheck))
+    function showAfterSync(parent as WatchUi.MenuItem) as Void {
+        var choices = Settings.AFTER_SYNC_CHOICES;
+        var selected = choices.indexOf(Settings.afterSync());
+        var menu = new WatchUi.Menu2({
+            :title => "After sync",
+            :focus => selected < 0 ? 0 : selected
+        });
+        for (var i = 0; i < choices.size(); i++) {
+            menu.addItem(new WatchUi.MenuItem(afterSyncLabel(choices[i]), null, choices[i], null));
+        }
+        WatchUi.pushView(menu, new AfterSyncDelegate(self, parent), WatchUi.SLIDE_UP);
     }
     (:typecheck(disableBackgroundCheck))
     function toggle() as Void {

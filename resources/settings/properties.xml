@@ -16,4 +16,5 @@
     <property id="autoSave" type="boolean">true</property>
     <property id="maxSeconds" type="number">60</property>
     <property id="warnBeforeEnd" type="boolean">true</property>
+    <property id="afterSync" type="number">-1</property>
 </properties>

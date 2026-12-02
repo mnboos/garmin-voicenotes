@@ -13,6 +13,10 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             app.showLengths(item);
             return;
         }
+        if (key == MENU_AFTER_SYNC) {
+            app.showAfterSync(item);
+            return;
+        }
         var setting = toggleForId(key);
         if (item instanceof WatchUi.ToggleMenuItem && setting != null) {
             Settings.setToggle(setting, item.isEnabled());

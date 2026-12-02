@@ -20,6 +20,10 @@ module Settings {
     const MAX_SECONDS = "maxSeconds";
     const SERVER_URL = "serverUrl";
     const SERVER_TOKEN = "serverToken";
+    const AFTER_SYNC = "afterSync";
+    // Values for AFTER_SYNC: keep synced notes, or delete them after this many days.
+    const KEEP_AFTER_SYNC = -1;
+    const AFTER_SYNC_CHOICES = [KEEP_AFTER_SYNC, 0, 30];
 
     function readToggle(key as ToggleSetting) as Lang.Boolean {
         var value = Application.Properties.getValue(key);
@@ -56,6 +60,15 @@ module Settings {
 
     function setMaxSeconds(seconds as Lang.Number) as Void {
         Application.Properties.setValue(MAX_SECONDS, seconds);
+    }
+
+    function afterSync() as Lang.Number {
+        var value = Application.Properties.getValue(AFTER_SYNC);
+        return value instanceof Lang.Number && value >= 0 ? value : KEEP_AFTER_SYNC;
+    }
+
+    function setAfterSync(days as Lang.Number) as Void {
+        Application.Properties.setValue(AFTER_SYNC, days);
     }
 
     function serverUrl(slot as Lang.Number) as Lang.String? {

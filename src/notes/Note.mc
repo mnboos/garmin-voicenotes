@@ -25,6 +25,8 @@ class Note {
     var bytes as Lang.Number = 0;
     var seconds as Lang.Number = 0;
     var uploaded as Lang.Boolean = false;
+    // Time the note was first fully synced, or 0 while it still waits for a target.
+    var synced as Lang.Number = 0;
 
     function initialize(
         id as Lang.String,
@@ -166,6 +168,8 @@ module NoteStorage {
         note.chunks = requiredNumber(record, "chunks");
         var uploaded = record["uploaded"];
         note.uploaded = uploaded instanceof Lang.Boolean && uploaded;
+        var synced = FieldDecode.number(record["synced"]);
+        note.synced = synced != null && synced > 0 ? synced : 0;
         return note;
     }
 
@@ -186,6 +190,9 @@ module NoteStorage {
                 }) as StoredNoteRecord;
             if (note.uploaded) {
                 record["uploaded"] = true;
+            }
+            if (note.synced > 0) {
+                record["synced"] = note.synced;
             }
             records.add(record);
         }

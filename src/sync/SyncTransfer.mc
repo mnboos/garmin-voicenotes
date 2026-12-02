@@ -126,6 +126,26 @@ module SyncTargets {
         return false;
     }
 
+    // True once a phone or receiver has the note and no configured receiver still waits for it.
+    function delivered(note as Note) as Lang.Boolean {
+        var received = NoteStorage.hasPhoneReceipt(note.id);
+        var auto = Settings.autoUpload();
+        var state = read(note);
+        for (var slot = 0; slot < COUNT; slot++) {
+            var target = get(slot);
+            if (target == null) {
+                continue;
+            }
+            var entry = progress(note, state, slot, target.url);
+            if (entry.cursor == COMPLETE) {
+                received = true;
+            } else if (auto || entry.manual) {
+                return false;
+            }
+        }
+        return received;
+    }
+
     function readProgress(state as StoredSyncState, slot as Lang.Number) as SyncProgress? {
         var entry = state[slot];
         if (!(entry instanceof Lang.Array) || entry.size() != 4) {
