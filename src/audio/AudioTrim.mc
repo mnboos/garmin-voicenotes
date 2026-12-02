@@ -214,7 +214,12 @@ module AudioTrim {
             oldBytes - RIFF_PAYLOAD_OFFSET,
             note.bytes - RIFF_PAYLOAD_OFFSET
         );
-        updateFinalizedSize(first, dataOffset - UINT32_BYTES, oldBytes - dataOffset, note.bytes - dataOffset);
+        updateFinalizedSize(
+            first,
+            dataOffset - UINT32_BYTES,
+            oldBytes - dataOffset,
+            note.bytes - dataOffset
+        );
         NoteStorage.writeChunk(note.id, 0, first);
         saveAndDeleteTrailingChunks(store, note, oldCount);
         return result;
@@ -292,7 +297,11 @@ module AudioTrim {
         }
     }
 
-    function saveAndDeleteTrailingChunks(store as Notes, note as Note, oldCount as Lang.Number) as Void {
+    function saveAndDeleteTrailingChunks(
+        store as Notes,
+        note as Note,
+        oldCount as Lang.Number
+    ) as Void {
         store.save();
         for (var index = note.chunks; index < oldCount; index++) {
             NoteStorage.deleteChunk(note.id, index);
@@ -386,7 +395,8 @@ module AudioTrim {
         }
         var value = 0;
         for (var i = at; i < at + length; i++) {
-            value = (value << BITS_PER_BYTE) ^ table[((value >> CRC_TOP_BYTE_SHIFT) ^ data[i]) & 0xff];
+            value =
+                (value << BITS_PER_BYTE) ^ table[((value >> CRC_TOP_BYTE_SHIFT) ^ data[i]) & 0xff];
         }
         return value;
     }
@@ -459,7 +469,9 @@ class OggTail {
 
     function pageEndingAt(endOffset as Lang.Number) as Lang.Number? {
         var at = AudioTrim.pageEndingAt(
-            data, endOffset - base, endOffset - base - AudioTrim.OGG_HEADER_BYTES
+            data,
+            endOffset - base,
+            endOffset - base - AudioTrim.OGG_HEADER_BYTES
         );
         while (at == null) {
             var added = prependChunk();
