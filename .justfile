@@ -16,6 +16,12 @@ garmin-build-app settings="" device="fenix847mm" channel="release":
 garmin-build-app settings="" device="fenix847mm" channel="release":
     bash build.sh --device {{ quote(device) }} --channel {{ quote(channel) }} {{ quote(settings) }}
 
+[doc("Install over USB. Defaults to beta for the fenix 8 AMOLED 47/51 mm.")]
+[group('garmin')]
+[windows]
+garmin-install-usb device="fenix847mm" channel="beta" settings="":
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File install-usb.ps1 -Device '{{ replace(device, "'", "''") }}' -Channel '{{ replace(channel, "'", "''") }}' {{ if settings == "" { "" } else { "-SettingsFile '" + replace(settings, "'", "''") + "'" } }}
+
 [doc("Build a release or beta store package without private settings.")]
 [group('garmin')]
 [windows]

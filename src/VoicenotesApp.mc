@@ -258,13 +258,7 @@ class VoicenotesApp extends Application.AppBase {
             tickSimulatorTest();
         }
         recorder.tick();
-        if (
-            !recorder.active &&
-            recorder.startTimer == null &&
-            !recorder.awaitingDecision &&
-            player == null &&
-            !browsingNotes
-        ) {
+        if (!recorder.active && !recorder.awaitingDecision && player == null && !browsingNotes) {
             upload.tick();
             cleanupTicks = (cleanupTicks + 1) % 60;
             if (cleanupTicks == 1 && !upload.busy) {
@@ -344,13 +338,7 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:typecheck(disableBackgroundCheck))
     function isIdle() as Lang.Boolean {
-        return (
-            !recorder.active &&
-            recorder.startTimer == null &&
-            !recorder.awaitingDecision &&
-            player == null &&
-            !upload.busy
-        );
+        return !recorder.active && !recorder.awaitingDecision && player == null && !upload.busy;
     }
     (:typecheck(disableBackgroundCheck))
     function autoStart() as Void {
@@ -380,6 +368,14 @@ class VoicenotesApp extends Application.AppBase {
         addSettingToggle(menu, "Sound at start", SETTING_SOUND_ON_START);
         addSettingToggle(menu, "Sound at end", SETTING_SOUND_ON_STOP);
         addSettingToggle(menu, "Auto-save", SETTING_AUTO_SAVE);
+        menu.addItem(
+            new WatchUi.MenuItem(
+                "Recording mode",
+                recordingModeLabel(Settings.recordingMode()),
+                MENU_RECORDING_MODE,
+                null
+            )
+        );
         menu.addItem(
             new WatchUi.MenuItem(
                 "Max length",
@@ -427,6 +423,34 @@ class VoicenotesApp extends Application.AppBase {
         menu.addItem(new WatchUi.ToggleMenuItem(label, null, key, Settings.readToggle(key), null));
     }
     const LENGTHS = [10, 30, 60, 120, 300, 600, 1800, 0];
+    (:typecheck(disableBackgroundCheck))
+    function recordingModeLabel(mode as Audio.ChannelMode) as Lang.String {
+        return mode == Audio.CHANNEL_STEREO ? "Stereo" : "Mono";
+    }
+    (:typecheck(disableBackgroundCheck))
+    function showRecordingModes(parent as WatchUi.MenuItem) as Void {
+        var menu = new WatchUi.Menu2({
+            :title => "Recording mode",
+            :focus => Settings.recordingMode() == Audio.CHANNEL_STEREO ? 1 : 0
+        });
+        menu.addItem(
+            new WatchUi.MenuItem(
+                recordingModeLabel(Audio.CHANNEL_MONO),
+                null,
+                Audio.CHANNEL_MONO,
+                null
+            )
+        );
+        menu.addItem(
+            new WatchUi.MenuItem(
+                recordingModeLabel(Audio.CHANNEL_STEREO),
+                null,
+                Audio.CHANNEL_STEREO,
+                null
+            )
+        );
+        WatchUi.pushView(menu, new RecordingModeDelegate(self, parent), WatchUi.SLIDE_UP);
+    }
     function lengthLabel(seconds as Lang.Number) as Lang.String {
         if (seconds <= 0) {
             return "No limit";
@@ -476,7 +500,7 @@ class VoicenotesApp extends Application.AppBase {
         }
         if (recorder.awaitingDecision) {
             recorder.resolveDraft(true);
-        } else if (recorder.active || recorder.startTimer != null) {
+        } else if (recorder.active) {
             recorder.stop();
         } else if (!upload.busy) {
             upload.message = "";
