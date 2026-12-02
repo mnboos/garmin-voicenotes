@@ -176,7 +176,7 @@ module NoteStorage {
         var records = [] as Lang.Array<Application.Storage.ValueType>;
         for (var i = 0; i < notes.size(); i++) {
             var note = notes[i];
-            var record =
+            records.add(
                 ({
                     "id" => note.id,
                     "created" => note.created,
@@ -184,14 +184,12 @@ module NoteStorage {
                     "bytes" => note.bytes,
                     "seconds" => note.seconds,
                     "synced" => note.synced,
+                    "uploaded" => note.uploaded,
                     "state" => note.state,
                     "extension" => note.extension,
                     "format" => note.format.toArray()
-                }) as StoredNoteRecord;
-            if (note.uploaded) {
-                record["uploaded"] = true;
-            }
-            records.add(record);
+                }) as StoredNoteRecord
+            );
         }
         Application.Storage.setValue(CATALOGUE_KEY, records);
     }
