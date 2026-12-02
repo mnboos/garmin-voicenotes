@@ -54,7 +54,7 @@ See [Set up the receiver](../upload.qmd#set-up-the-receiver).
 
 ## Recording and upload details
 
-- The app tries Ogg/Opus at 16 kHz, then WAV/LPCM at 8 kHz. If neither format supports the requested Stereo mode, the app records in mono. Audio is stored in 4 KB chunks.
+- The app captures mono audio and tries Ogg/Opus at 16 kHz, then WAV/LPCM at 8 kHz. Audio is stored in 4 KB chunks.
 - The optional end warning vibrates up to 10 seconds before the recording limit.
 - A failed target waits 15 seconds in the foreground before retrying. A reconnect clears that wait.
 - After the app closes, Garmin schedules background jobs at a requested five-minute interval. Jobs checkpoint acknowledged chunks and stop starting requests after 20 seconds.

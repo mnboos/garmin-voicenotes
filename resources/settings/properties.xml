@@ -14,7 +14,6 @@
     <property id="soundOnStart" type="boolean">false</property>
     <property id="soundOnStop" type="boolean">false</property>
     <property id="autoSave" type="boolean">true</property>
-    <property id="recordingMode" type="number">0</property>
     <property id="maxSeconds" type="number">60</property>
     <property id="warnBeforeEnd" type="boolean">true</property>
     <property id="retentionDays" type="number">-1</property>

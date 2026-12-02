@@ -15,7 +15,7 @@ Record a voice note on your Garmin watch and listen to it right on your wrist. Y
 
 Recordings stop after one minute by default. In **Saved notes → Settings**, you can change **Max length**, turn on **Auto-record**, or adjust vibration.
 
-Choose **Recording mode** to switch between **Mono** and **Stereo**. Mono is the default. If stereo is unavailable on your watch, the app records in mono.
+New recordings use mono audio.
 
 ## Play or delete {#listen-to-or-delete-a-note}
 

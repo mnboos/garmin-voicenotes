@@ -17,10 +17,6 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             app.showRetention(item);
             return;
         }
-        if (key == MENU_RECORDING_MODE) {
-            app.showRecordingModes(item);
-            return;
-        }
         var setting = toggleForId(key);
         if (item instanceof WatchUi.ToggleMenuItem && setting != null) {
             Settings.setToggle(setting, item.isEnabled());
