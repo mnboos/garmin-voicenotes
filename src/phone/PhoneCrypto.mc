@@ -147,4 +147,13 @@ module PhoneCrypto {
         var expected = hmac(keys.authenticationKey, [text("saved\n" + id + "\n" + bytes + "\n")]);
         return received.equals(expected);
     }
+
+    // Proves that the paired phone asks the watch to delete note id.
+    function deletedBy(keys as PhoneKeys, id as Lang.String?, mac as Lang.String?) as Lang.Boolean {
+        var received = fromBase64(mac);
+        if (received == null || id == null) {
+            return false;
+        }
+        return received.equals(hmac(keys.authenticationKey, [text("delete\n" + id + "\n")]));
+    }
 }

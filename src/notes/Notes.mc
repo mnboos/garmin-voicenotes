@@ -142,16 +142,12 @@ class Notes {
             :channels => f.channels as Audio.ChannelMode
         };
     }
+    // The phone can delete notes from storage while the app is open.
+    function reload() as Void {
+        items = NoteStorage.load();
+    }
     function remove(note as Note) as Void {
-        var previous = note.state;
-        note.state = NOTE_DELETING;
-        try {
-            save();
-        } catch (e) {
-            note.state = previous;
-            throw e;
-        }
-        finishRemoval(note);
+        NoteRemoval.remove(items, note);
     }
     function removeSynced(now as Lang.Number) as Void {
         var days = Settings.retentionDays();
@@ -174,12 +170,6 @@ class Notes {
         }
     }
     function finishRemoval(note as Note) as Void {
-        for (var i = 0; i < note.chunks; i++) {
-            NoteStorage.deleteChunk(note.id, i);
-        }
-        NoteStorage.deletePhoneReceipt(note.id);
-        SyncTargets.clear(note);
-        items.remove(note);
-        save();
+        NoteRemoval.finish(items, note);
     }
 }

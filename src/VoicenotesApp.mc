@@ -130,7 +130,7 @@ class VoicenotesApp extends Application.AppBase {
             return;
         }
         try {
-            var response = PhoneSync.reply(request, pairing);
+            var response = answerPhone(PhoneSync.decodeRequest(request));
             if (response != null) {
                 Communications.transmit(response, null, new PhoneReply(null));
                 if (PHONE_PAIR_KEY_REPLY.equals(response[PHONE_FIELD_OPERATION])) {
@@ -145,6 +145,24 @@ class VoicenotesApp extends Application.AppBase {
             Log.warn("Handle phone message", e);
             showPhoneStatus("Phone sync failed");
         }
+    }
+    // Answers the phone over either link. A deletion waits while a note is open, playing,
+    // uploading or awaiting a decision, because those hold the note in memory.
+    (:companion, :typecheck(disableBackgroundCheck))
+    function answerPhone(request as PhoneRequest?) as PhoneResponse? {
+        if (
+            request != null &&
+            PhoneSync.enabled() &&
+            PHONE_DELETE.equals(request.operation) &&
+            !(isIdle() && !browsingNotes)
+        ) {
+            return PhoneSync.busy(request);
+        }
+        var response = PhoneSync.replyTo(request, pairing);
+        if (response != null && PHONE_DELETED.equals(response[PHONE_FIELD_OPERATION])) {
+            notes.reload();
+        }
+        return response;
     }
     (:companion, :typecheck(disableBackgroundCheck))
     function startDirectSync() as Void {
