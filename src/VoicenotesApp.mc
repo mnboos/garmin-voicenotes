@@ -29,6 +29,7 @@ class VoicenotesApp extends Application.AppBase {
     var directSync as DirectPhoneSync? = null;
     (:companion)
     var directProfileReady as Lang.Boolean = false;
+    var karooRemote as KarooRemote? = null;
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
     var autoStartPending as Lang.Boolean = false;
@@ -50,6 +51,7 @@ class VoicenotesApp extends Application.AppBase {
         if (self has :startPhoneSync) {
             startPhoneSync();
         }
+        startKarooRemote();
         timer = new Timer.Timer();
         timer.start(method(:tick), 1000, true);
         if (self has :saveDemoNote) {
@@ -156,6 +158,9 @@ class VoicenotesApp extends Application.AppBase {
         if (pairing != null) {
             pairing.cancel();
         }
+        if (karooRemote != null) {
+            karooRemote.pause();
+        }
         var sync = new DirectPhoneSync(self);
         directSync = sync;
         showPhoneStatus("Looking for Android inbox");
@@ -170,6 +175,10 @@ class VoicenotesApp extends Application.AppBase {
                 pairing.cancel();
             }
             sync.stop();
+            // Bluetooth is free again.
+            if (karooRemote != null) {
+                karooRemote.start();
+            }
         }
     }
     (:companion, :typecheck(disableBackgroundCheck))
@@ -257,6 +266,9 @@ class VoicenotesApp extends Application.AppBase {
             tickSimulatorTest();
         }
         recorder.tick();
+        if (karooRemote != null) {
+            karooRemote.reportState();
+        }
         if (
             !recorder.active &&
             recorder.startTimer == null &&
@@ -274,6 +286,8 @@ class VoicenotesApp extends Application.AppBase {
             return;
         }
         timer.stop();
+        // Before the phone sync stops: that would hand Bluetooth back to the remote.
+        stopKarooRemote();
         recorder.shutdown();
         Audio.Output.stop();
         if (self has :stopPhoneSync) {
@@ -286,8 +300,21 @@ class VoicenotesApp extends Application.AppBase {
             Background.registerForTemporalEvent(new Time.Duration(300));
         }
     }
-    (:companion)
+    (:typecheck(disableBackgroundCheck))
     function onSettingsChanged() as Void {
+        // Only while the app is open; the background service has no UI or recorder.
+        if (timer == null) {
+            return;
+        }
+        if ((karooRemote != null) != Settings.readToggle(SETTING_KAROO_REMOTE)) {
+            karooRemoteChanged();
+        }
+        if (self has :companionSettingsChanged) {
+            companionSettingsChanged();
+        }
+    }
+    (:companion, :typecheck(disableBackgroundCheck))
+    function companionSettingsChanged() as Void {
         if (phoneSyncActive != PhoneSync.enabled()) {
             phoneSyncChanged();
             WatchUi.requestUpdate();
@@ -388,6 +415,17 @@ class VoicenotesApp extends Application.AppBase {
                 null
             )
         );
+        if (Toybox has :BluetoothLowEnergy) {
+            menu.addItem(
+                new WatchUi.ToggleMenuItem(
+                    "Karoo remote",
+                    "Record from a Karoo button",
+                    SETTING_KAROO_REMOTE,
+                    Settings.readToggle(SETTING_KAROO_REMOTE),
+                    null
+                )
+            );
+        }
         if (self has :phoneSyncChanged) {
             menu.addItem(
                 new WatchUi.ToggleMenuItem(
@@ -430,6 +468,71 @@ class VoicenotesApp extends Application.AppBase {
             menu.addItem(new WatchUi.MenuItem(lengthLabel(LENGTHS[i]), null, LENGTHS[i], null));
         }
         WatchUi.pushView(menu, new LengthDelegate(self, parent), WatchUi.SLIDE_UP);
+    }
+    (:typecheck(disableBackgroundCheck))
+    function startKarooRemote() as Void {
+        if (
+            karooRemote != null ||
+            !(Toybox has :BluetoothLowEnergy) ||
+            !Settings.readToggle(SETTING_KAROO_REMOTE)
+        ) {
+            return;
+        }
+        var remote = new KarooRemote(self);
+        karooRemote = remote;
+        if (!(self has :directSyncRunning) || !directSyncRunning()) {
+            remote.start();
+        }
+    }
+    (:typecheck(disableBackgroundCheck))
+    function stopKarooRemote() as Void {
+        var remote = karooRemote;
+        karooRemote = null;
+        if (remote != null) {
+            remote.pause();
+        }
+    }
+    (:typecheck(disableBackgroundCheck))
+    function karooRemoteChanged() as Void {
+        if (Settings.readToggle(SETTING_KAROO_REMOTE)) {
+            startKarooRemote();
+        } else {
+            stopKarooRemote();
+        }
+        WatchUi.requestUpdate();
+    }
+    // Direct phone sync owns the single BLE delegate while it runs.
+    (:companion)
+    function directSyncRunning() as Lang.Boolean {
+        return directSync != null;
+    }
+    // A press of a Karoo button, see KarooWire.
+    (:typecheck(disableBackgroundCheck))
+    function karooCommand(command as Lang.Number) as Void {
+        if (command == KarooWire.COMMAND_TOGGLE) {
+            toggle();
+        } else if (command == KarooWire.COMMAND_START) {
+            if (isIdle()) {
+                upload.message = "";
+                phoneMessage = "";
+                recorder.start();
+            }
+        } else if (command == KarooWire.COMMAND_STOP) {
+            if (recorder.active || recorder.startTimer != null) {
+                recorder.stop();
+            } else if (recorder.awaitingDecision) {
+                recorder.resolveDraft(true);
+            }
+        }
+        WatchUi.requestUpdate();
+    }
+    // What the Karoo button shows, see KarooWire.
+    (:typecheck(disableBackgroundCheck))
+    function karooState() as Lang.Number {
+        if (recorder.startTimer != null || recorder.finishing || recorder.awaitingDecision) {
+            return KarooWire.STATE_BUSY;
+        }
+        return recorder.active ? KarooWire.STATE_ACTIVE : KarooWire.STATE_IDLE;
     }
     (:typecheck(disableBackgroundCheck))
     function toggle() as Void {

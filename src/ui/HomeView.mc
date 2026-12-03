@@ -73,6 +73,7 @@ class HomeView extends WatchUi.View {
             drawButtonHint(dc);
             return;
         }
+        drawKarooStatus(dc);
         dc.setColor(
             app.recorder.active ? Graphics.COLOR_RED : Graphics.COLOR_LT_GRAY,
             Graphics.COLOR_BLACK
@@ -116,6 +117,25 @@ class HomeView extends WatchUi.View {
                 dc.drawLine(w / 2 - 10, y, w / 2 + 10, y);
             }
         }
+    }
+    // Small "Karoo" label under the title: green once a Karoo is listening.
+    function drawKarooStatus(dc as Graphics.Dc) as Void {
+        var remote = app.karooRemote;
+        if (remote == null) {
+            return;
+        }
+        dc.setColor(
+            remote.isConnected() ? Graphics.COLOR_GREEN : Graphics.COLOR_DK_GRAY,
+            Graphics.COLOR_TRANSPARENT
+        );
+        dc.drawText(
+            dc.getWidth() / 2,
+            dc.getHeight() * 0.24,
+            Graphics.FONT_XTINY,
+            remote.isConnected() ? "Karoo" : "Karoo...",
+            Graphics.TEXT_JUSTIFY_CENTER
+        );
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
     }
     function statusMessage() as Lang.String {
         if (

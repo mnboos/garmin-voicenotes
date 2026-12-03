@@ -17,6 +17,7 @@
     <string id="AutoSaveLabel">Save recordings automatically</string>
     <string id="MaxLengthLabel">Maximum recording length</string>
     <string id="WarnLabel">Vibrate 10 seconds before the maximum length</string>
+    <string id="KarooRemoteLabel">Start and stop recordings from a Karoo button over Bluetooth</string>
     <string id="Len10s">10 seconds</string>
     <string id="Len30s">30 seconds</string>
     <string id="Len1m">1 minute</string>

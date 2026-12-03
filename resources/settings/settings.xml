@@ -27,4 +27,5 @@
         </settingConfig>
     </setting>
     <setting propertyKey="@Properties.warnBeforeEnd" title="@Strings.WarnLabel"><settingConfig type="boolean"/></setting>
+    <setting propertyKey="@Properties.karooRemote" title="@Strings.KarooRemoteLabel"><settingConfig type="boolean"/></setting>
 </settings>

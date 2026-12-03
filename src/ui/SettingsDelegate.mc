@@ -18,6 +18,8 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             Settings.setToggle(setting, item.isEnabled());
             if (SETTING_PHONE_SYNC.equals(setting) && app has :phoneSyncChanged) {
                 app.phoneSyncChanged();
+            } else if (SETTING_KAROO_REMOTE.equals(setting)) {
+                app.karooRemoteChanged();
             }
         }
     }
@@ -35,6 +37,7 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             case SETTING_SOUND_ON_STOP:
             case SETTING_WARN_BEFORE_END:
             case SETTING_PHONE_SYNC:
+            case SETTING_KAROO_REMOTE:
                 return id as ToggleSetting;
         }
         return null;
