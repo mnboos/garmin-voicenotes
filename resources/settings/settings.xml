@@ -35,4 +35,10 @@
             <listEntry value="30">@Strings.Retention30d</listEntry>
         </settingConfig>
     </setting>
+    <setting propertyKey="@Properties.recordButton" title="@Strings.RecordButtonLabel">
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.RecordButtonTopRight</listEntry>
+            <listEntry value="1">@Strings.RecordButtonBottomLeft</listEntry>
+        </settingConfig>
+    </setting>
 </settings>

@@ -18,4 +18,5 @@
     <property id="maxSeconds" type="number">60</property>
     <property id="warnBeforeEnd" type="boolean">true</property>
     <property id="retentionDays" type="number">-1</property>
+    <property id="recordButton" type="number">0</property>
 </properties>

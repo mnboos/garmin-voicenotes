@@ -9,12 +9,17 @@ class HomeView extends WatchUi.View {
     var startButtonAngle as Lang.Float? = null;
     var startButtonX as Lang.Float? = null;
     var startButtonY as Lang.Float? = null;
+    var bottomLeftAngle as Lang.Float? = null;
     function initialize(owner as VoicenotesApp) {
         View.initialize();
         app = owner;
         var hint = WatchUi.loadResource(Rez.JsonData.StartButton);
         if (!(hint instanceof Lang.Dictionary)) {
             return;
+        }
+        var leftDegrees = hint["bottomLeftAngleDegrees"];
+        if (leftDegrees instanceof Lang.Number || leftDegrees instanceof Lang.Float) {
+            bottomLeftAngle = leftDegrees.toFloat();
         }
         var degrees = hint["angleDegrees"];
         if (degrees instanceof Lang.Number || degrees instanceof Lang.Float) {
@@ -59,7 +64,7 @@ class HomeView extends WatchUi.View {
                 w / 2,
                 h * 0.48,
                 Graphics.FONT_SMALL,
-                "Start: Save",
+                RecordButton.name() + ": Save",
                 Graphics.TEXT_JUSTIFY_CENTER
             );
             dc.setColor(Graphics.COLOR_RED, Graphics.COLOR_TRANSPARENT);
@@ -126,29 +131,47 @@ class HomeView extends WatchUi.View {
         }
         return app.recorder.message;
     }
+    function buttonAngle(centerX as Lang.Float, centerY as Lang.Float) as Lang.Float? {
+        if (RecordButton.bottomLeft()) {
+            if (bottomLeftAngle != null) {
+                return (bottomLeftAngle * Math.PI) / 180.0;
+            }
+            if (
+                Rez.Styles has :system_loc__hint_button_left_bottom &&
+                Rez.Styles.system_loc__hint_button_left_bottom has :x
+            ) {
+                var hint = Rez.Styles.system_loc__hint_button_left_bottom;
+                return Math.atan2(centerY - (hint.y + 18), hint.x - centerX).toFloat();
+            }
+            return (210 * Math.PI) / 180.0;
+        }
+        if (startButtonAngle != null) {
+            return (startButtonAngle * Math.PI) / 180.0;
+        }
+        var buttonX;
+        var buttonY;
+        if (startButtonX != null && startButtonY != null) {
+            buttonX = startButtonX;
+            buttonY = startButtonY;
+        } else {
+            if (!(Rez.Styles.system_loc__hint_button_right_top has :x)) {
+                return null;
+            }
+            buttonX = Rez.Styles.system_loc__hint_button_right_top.x;
+            buttonY = Rez.Styles.system_loc__hint_button_right_top.y + 18;
+        }
+        return Math.atan2(centerY - buttonY, buttonX - centerX).toFloat();
+    }
     function drawButtonHint(dc as Graphics.Dc) as Void {
         var centerX = dc.getWidth() / 2.0;
         var centerY = dc.getHeight() / 2.0;
-        var angle;
-        if (startButtonAngle != null) {
-            angle = (startButtonAngle * Math.PI) / 180.0;
-        } else {
-            var buttonX;
-            var buttonY;
-            if (startButtonX != null && startButtonY != null) {
-                buttonX = startButtonX;
-                buttonY = startButtonY;
-            } else {
-                if (!(Rez.Styles.system_loc__hint_button_right_top has :x)) {
-                    return;
-                }
-                buttonX = Rez.Styles.system_loc__hint_button_right_top.x;
-                buttonY = Rez.Styles.system_loc__hint_button_right_top.y + 18;
-            }
-            angle = Math.atan2(centerY - buttonY, buttonX - centerX);
+        var angle = buttonAngle(centerX, centerY);
+        if (angle == null) {
+            return;
         }
+        var left = Math.cos(angle) < 0;
         var slope = -Math.tan(angle);
-        var x = dc.getWidth() - 24;
+        var x = left ? 24 : dc.getWidth() - 24;
         var y = centerY + (x - centerX) * slope;
         var stopping = app.recorder.active || app.player != null;
         dc.setColor(
@@ -175,7 +198,7 @@ class HomeView extends WatchUi.View {
             x = centerX + (radius - 19) * Math.cos(angle);
             y = centerY - (radius - 19) * Math.sin(angle);
         } else {
-            var edge = dc.getWidth() - strokeWidth / 2;
+            var edge = left ? strokeWidth / 2 : dc.getWidth() - strokeWidth / 2;
             var edgeY = centerY + (edge - centerX) * slope;
             dc.drawLine(edge, edgeY - 16, edge, edgeY + 16);
         }

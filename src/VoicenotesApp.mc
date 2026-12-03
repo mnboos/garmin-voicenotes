@@ -413,6 +413,16 @@ class VoicenotesApp extends Application.AppBase {
                 null
             )
         );
+        if (RecordButton.bottomLeftAvailable()) {
+            menu.addItem(
+                new WatchUi.MenuItem(
+                    "Record button",
+                    RecordButton.label(Settings.recordButton()),
+                    MENU_RECORD_BUTTON,
+                    null
+                )
+            );
+        }
         if (self has :phoneSyncChanged) {
             menu.addItem(
                 new WatchUi.ToggleMenuItem(
