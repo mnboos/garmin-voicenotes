@@ -45,7 +45,7 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
             app.recorder.resolveDraft(false);
             return true;
         }
-        if (app.recorder.active || app.recorder.startTimer != null) {
+        if (app.recorder.active) {
             app.recorder.stop();
             return true;
         }

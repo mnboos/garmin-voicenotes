@@ -5,7 +5,8 @@ enum PhoneOperation {
     PHONE_PAIR_KEY = "pair-key",
     PHONE_NEXT = "next",
     PHONE_READ = "read",
-    PHONE_SAVED = "saved"
+    PHONE_SAVED = "saved",
+    PHONE_DELETE = "delete"
 }
 
 (:background, :companion)
@@ -21,5 +22,6 @@ enum PhoneOutgoingOperation {
     PHONE_LOCKED = "locked",
     PHONE_BLOCK = "block",
     PHONE_CONFIRMED = "confirmed",
+    PHONE_DELETED = "deleted",
     PHONE_ERROR = "error"
 }

@@ -314,6 +314,7 @@ function phoneStatusTexts(logger as Test.Logger) as Lang.Boolean {
     var items = [note];
     Test.assertEqual("Phone connected", PhoneStatus.text({ "op" => "pong" }, items));
     Test.assertEqual("Sent to phone", PhoneStatus.text({ "op" => "confirmed" }, items));
+    Test.assertEqual("Deleted by phone", PhoneStatus.text({ "op" => "deleted" }, items));
     Test.assertEqual("Note unavailable", PhoneStatus.text({ "op" => "missing" }, items));
     Test.assertEqual("Phone sync failed", PhoneStatus.text({ "op" => "error" }, items));
     Test.assertEqual("Pair phone to sync", PhoneStatus.text({ "op" => "locked" }, items));
@@ -341,6 +342,59 @@ function phoneCryptoMatchesCompanion(logger as Test.Logger) as Lang.Boolean {
         "6858c241d539dae4225f6229d0ac7a5b5b94a2d3e54a474488a2770debbe6155",
         hex(PhoneCrypto.hmac(keys.authenticationKey, [PhoneCrypto.text("saved\na1-2\n4097\n")]))
     );
+    Test.assertEqual(
+        "b230f98e039eeef6a30574db21383e86dd9c8e0c97f037a5d6318944ccadf8a3",
+        hex(PhoneCrypto.hmac(keys.authenticationKey, [PhoneCrypto.text("delete\na1-2\n")]))
+    );
+    return true;
+}
+
+function deleteMac(id as Lang.String) as Lang.String {
+    var mac = PhoneCrypto.hmac(vectorKeys().authenticationKey, [
+        PhoneCrypto.text("delete\n" + id + "\n")
+    ]);
+    return base64(mac);
+}
+
+function deleteOnWatch(id as Lang.String) as PhoneResponse? {
+    return ask("delete", { "id" => id, "mac" => deleteMac(id) });
+}
+
+(:test)
+function phoneDeletesNotes(logger as Test.Logger) as Lang.Boolean {
+    Application.Storage.clearValues();
+    try {
+        Application.Storage.setValue(NoteStorage.CATALOGUE_KEY, [
+            storeNote("gone", 5000, NOTE_SAVED),
+            storeNote("kept", 100, NOTE_SAVED),
+            storeNote("live", 100, NOTE_RECORDING)
+        ]);
+        NoteStorage.savePhoneReceipt("gone");
+        // Only the paired phone may delete, with a MAC for this note.
+        Test.assertEqual("locked", op(deleteOnWatch("gone")));
+        pairPhone();
+        Test.assertEqual("locked", op(ask("delete", { "id" => "gone" })));
+        Test.assertEqual("locked", op(ask("delete", { "id" => "gone", "mac" => deleteMac("kept") })));
+        Test.assertEqual(3, NoteStorage.load().size());
+
+        var reply = deleteOnWatch("gone") as PhoneResponse;
+        Test.assertEqual("deleted", op(reply));
+        Test.assertEqual("gone", reply["id"]);
+        var items = NoteStorage.load();
+        Test.assertEqual(2, items.size());
+        Test.assertEqual("kept", items[0].id);
+        Test.assert(!NoteStorage.hasChunk("gone", 0) && !NoteStorage.hasChunk("gone", 1));
+        Test.assert(!NoteStorage.hasPhoneReceipt("gone"));
+        Test.assert(NoteStorage.hasChunk("kept", 0));
+
+        // A repeated request finds nothing, which the phone takes as done.
+        Test.assertEqual("missing", op(deleteOnWatch("gone")));
+        // A recording still being captured stays.
+        Test.assertEqual("error", op(deleteOnWatch("live")));
+        Test.assertEqual(2, NoteStorage.load().size());
+    } finally {
+        Application.Storage.clearValues();
+    }
     return true;
 }
 

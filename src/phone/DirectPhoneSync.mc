@@ -221,7 +221,7 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
         try {
             var request = DirectPhoneWire.decode(incoming);
             incoming = []b;
-            var reply = PhoneSync.replyTo(request, app.pairing);
+            var reply = app.answerPhone(request);
             if (reply == null) {
                 app.finishDirectSync("Invalid Bluetooth request");
                 return;

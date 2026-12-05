@@ -8,6 +8,7 @@ enum ToggleSetting {
     SETTING_BACKGROUND_PHONE_SYNC = "backgroundPhoneSync",
     SETTING_AUTO_RECORD = "autoRecord",
     SETTING_AUTO_SAVE = "autoSave",
+    SETTING_NOISE_FILTER = "noiseFilter",
     SETTING_VIBRATE_ON_RECORD = "vibrateOnRecord",
     SETTING_VIBRATE_ON_STOP = "vibrateOnStop",
     SETTING_SOUND_ON_START = "soundOnStart",
@@ -21,6 +22,7 @@ module Settings {
     const MAX_SECONDS = "maxSeconds";
     const SERVER_URL = "serverUrl";
     const SERVER_TOKEN = "serverToken";
+    const RETENTION_DAYS = "retentionDays";
 
     function readToggle(key as ToggleSetting) as Lang.Boolean {
         var value = Application.Properties.getValue(key);
@@ -57,6 +59,15 @@ module Settings {
 
     function setMaxSeconds(seconds as Lang.Number) as Void {
         Application.Properties.setValue(MAX_SECONDS, seconds);
+    }
+
+    function retentionDays() as Lang.Number {
+        var value = Application.Properties.getValue(RETENTION_DAYS);
+        return value instanceof Lang.Number ? value : -1;
+    }
+
+    function setRetentionDays(days as Lang.Number) as Void {
+        Application.Properties.setValue(RETENTION_DAYS, days);
     }
 
     function serverUrl(slot as Lang.Number) as Lang.String? {

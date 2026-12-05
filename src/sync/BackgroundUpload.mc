@@ -28,7 +28,12 @@ class BackgroundUpload extends System.ServiceDelegate {
         }
         var request = message.data;
         if (request instanceof Lang.Dictionary) {
-            var response = PhoneSync.reply(request, null);
+            var decoded = PhoneSync.decodeRequest(request);
+            // An upload holds the note it sends. The phone asks again on a later sync.
+            var response =
+                uploading && decoded != null && PHONE_DELETE.equals(decoded.operation)
+                    ? PhoneSync.busy(decoded)
+                    : PhoneSync.replyTo(decoded, null);
             if (response != null) {
                 phoneReplies++;
                 try {

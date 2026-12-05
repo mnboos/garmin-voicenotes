@@ -15,6 +15,7 @@
     <string id="SoundStartLabel">Play a tone when recording starts</string>
     <string id="SoundStopLabel">Play a tone when recording ends</string>
     <string id="AutoSaveLabel">Save recordings automatically</string>
+    <string id="NoiseFilterLabel">Reduce background noise</string>
     <string id="MaxLengthLabel">Maximum recording length</string>
     <string id="WarnLabel">Vibrate 10 seconds before the maximum length</string>
     <string id="KarooRemoteLabel">Start and stop recordings from a Karoo button over Bluetooth</string>
@@ -26,4 +27,8 @@
     <string id="Len10m">10 minutes</string>
     <string id="Len30m">30 minutes</string>
     <string id="LenNone">No limit</string>
+    <string id="RetentionLabel">After a note is synced</string>
+    <string id="RetentionKeep">Keep on watch</string>
+    <string id="RetentionDelete">Delete</string>
+    <string id="Retention30d">Delete after 30 days</string>
 </strings>

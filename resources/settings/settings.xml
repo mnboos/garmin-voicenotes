@@ -14,6 +14,7 @@
     <setting propertyKey="@Properties.soundOnStart" title="@Strings.SoundStartLabel"><settingConfig type="boolean"/></setting>
     <setting propertyKey="@Properties.soundOnStop" title="@Strings.SoundStopLabel"><settingConfig type="boolean"/></setting>
     <setting propertyKey="@Properties.autoSave" title="@Strings.AutoSaveLabel"><settingConfig type="boolean"/></setting>
+    <setting propertyKey="@Properties.noiseFilter" title="@Strings.NoiseFilterLabel"><settingConfig type="boolean"/></setting>
     <setting propertyKey="@Properties.maxSeconds" title="@Strings.MaxLengthLabel">
         <settingConfig type="list">
             <listEntry value="10">@Strings.Len10s</listEntry>
@@ -28,4 +29,11 @@
     </setting>
     <setting propertyKey="@Properties.warnBeforeEnd" title="@Strings.WarnLabel"><settingConfig type="boolean"/></setting>
     <setting propertyKey="@Properties.karooRemote" title="@Strings.KarooRemoteLabel"><settingConfig type="boolean"/></setting>
+    <setting propertyKey="@Properties.retentionDays" title="@Strings.RetentionLabel">
+        <settingConfig type="list">
+            <listEntry value="-1">@Strings.RetentionKeep</listEntry>
+            <listEntry value="0">@Strings.RetentionDelete</listEntry>
+            <listEntry value="30">@Strings.Retention30d</listEntry>
+        </settingConfig>
+    </setting>
 </settings>

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager, nullcontext
 import hashlib
 import hmac
 import json
@@ -9,6 +10,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import shutil
 import smtplib
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,9 +21,7 @@ else:
     from mail_delivery import MailDelivery
 
 LOG = logging.getLogger("voicenotes")
-# Sanity guards only; the watch limits notes by duration, not size.
-MAX_NOTE_BYTES = 40_000_000
-MAX_CHUNKS = 10_000  # chunk files use four-digit names
+CHUNK_BYTES = 4096
 MAX_DISK_BYTES = 1_000_000_000
 NOTE_PATH = re.compile(r"/api/notes/([a-zA-Z0-9-]{1,100})/(?:chunks/(\d+)|complete)")
 
@@ -40,13 +40,21 @@ class Repository:
         root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
 
-    def atomic_write(self, path: Path, content: bytes):
+    @contextmanager
+    def atomic_output(self, path: Path):
         temp = path.with_suffix(path.suffix + ".tmp")
-        with temp.open("wb") as stream:
+        try:
+            with temp.open("wb") as stream:
+                yield stream
+                stream.flush()
+                os.fsync(stream.fileno())
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def atomic_write(self, path: Path, content: bytes):
+        with self.atomic_output(path) as stream:
             stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temp.replace(path)
 
     def check_capacity(self, additional_bytes: int):
         used = sum(path.stat().st_size for path in self.root.rglob("*") if path.is_file())
@@ -54,7 +62,7 @@ class Repository:
             raise UploadError(507, "Receiver storage full")
 
     def put_chunk(self, note_id: str, index: int, content: bytes):
-        if not 0 <= index < MAX_CHUNKS or not 0 < len(content) <= 4096:
+        if index < 0 or not 0 < len(content) <= CHUNK_BYTES:
             raise UploadError(400, "Invalid chunk")
         with self.lock:
             folder = self.root / note_id
@@ -66,8 +74,6 @@ class Repository:
                 return
             if (folder / "metadata.json").exists():
                 raise UploadError(409, "Note already complete")
-            if sum(p.stat().st_size for p in folder.glob("*.chunk")) + len(content) > MAX_NOTE_BYTES:
-                raise UploadError(413, "Note too large")
             self.check_capacity(len(content))
             self.atomic_write(target, content)
 
@@ -77,53 +83,90 @@ class Repository:
         extension = meta.get("extension")
         if (
             meta.get("id") != note_id
-            or type(count) is not int or not 1 <= count <= MAX_CHUNKS
-            or type(size) is not int or not 0 < size <= MAX_NOTE_BYTES
+            or type(count) is not int or count <= 0
+            or type(size) is not int or size <= 0
             or extension not in ("ogg", "wav")
         ):
             raise UploadError(400, "Invalid note metadata")
         with self.lock:
             folder = self.root / note_id
-            chunks = [folder / f"{index:04d}.chunk" for index in range(count)]
-            if any(not chunk.is_file() for chunk in chunks):
+            actual_count = sum(1 for _ in folder.glob("*.chunk"))
+            if actual_count < count:
                 raise UploadError(409, "Missing chunks; retry upload")
-            audio = b"".join(chunk.read_bytes() for chunk in chunks)
-            if len(audio) != size or len(list(folder.glob("*.chunk"))) != count:
+            if actual_count != count or not count <= size <= count * CHUNK_BYTES:
                 raise UploadError(409, "Size or chunk count mismatch")
-            if extension == "ogg":
-                valid_header = audio.startswith(b"OggS")
-            else:
-                valid_header = audio.startswith(b"RIFF") and audio[8:12] == b"WAVE"
-            if not valid_header:
-                raise UploadError(422, "Audio container header missing")
-            digest = hashlib.sha256(audio).hexdigest()
+
             metadata_path = folder / "metadata.json"
             audio_path = folder / f"note.{extension}"
-            if metadata_path.exists():
-                saved = json.loads(metadata_path.read_text())
-                if saved["sha256"] != digest or saved["extension"] != extension:
-                    raise UploadError(409, "Finalized note differs")
-                if not audio_path.is_file():
+            saved = json.loads(metadata_path.read_text()) if metadata_path.exists() else None
+            if saved is not None and saved["extension"] != extension:
+                raise UploadError(409, "Finalized note differs")
+
+            needs_audio = saved is None or not self.matches_audio(audio_path, size, saved["sha256"])
+            metadata = None
+            output = self.atomic_output(audio_path) if needs_audio else nullcontext()
+            with output as stream:
+                if stream is not None:
                     self.check_capacity(size)
-                    self.atomic_write(audio_path, audio)
-            else:
-                # Preserve exactly what the watch sent.
-                saved = {key: meta.get(key) for key in ("id", "created", "seconds", "state", "chunks", "bytes", "extension", "format")}
-                saved["sha256"] = digest
-                metadata = json.dumps(saved, indent=2).encode()
-                previous_size = audio_path.stat().st_size if audio_path.exists() else 0
-                self.check_capacity(len(metadata) + max(0, size - previous_size))
-                self.atomic_write(audio_path, audio)
+                digest = self.read_chunks(folder, count, size, extension, stream)
+                if saved is not None:
+                    if saved["sha256"] != digest:
+                        raise UploadError(409, "Finalized note differs")
+                else:
+                    # Preserve exactly what the watch sent.
+                    saved = {key: meta.get(key) for key in ("id", "created", "seconds", "state", "chunks", "bytes", "extension", "format")}
+                    saved["sha256"] = digest
+                    metadata = json.dumps(saved, indent=2).encode()
+                    stream.flush()
+                    self.check_capacity(len(metadata))
+
+            if metadata is not None:
                 self.atomic_write(metadata_path, metadata)
                 LOG.info("Note saved: %s, %d bytes", note_id, size)
 
             if self.archive is not None:
                 destination = self.archive / f"{note_id}.{extension}"
-                if not destination.is_file() or destination.stat().st_size != size or destination.read_bytes() != audio:
-                    self.atomic_write(destination, audio)
+                if not self.matches_audio(destination, size, digest):
+                    with audio_path.open("rb") as source, self.atomic_output(destination) as target:
+                        shutil.copyfileobj(source, target)
             if self.email_enabled and "email" not in saved:
                 saved["email"] = "pending"
                 self.save_metadata(metadata_path, saved)
+
+    def read_chunks(self, folder: Path, count: int, size: int, extension: str, output):
+        digest = hashlib.sha256()
+        header = bytearray()
+        received = 0
+        for index in range(count):
+            try:
+                with (folder / f"{index:04d}.chunk").open("rb") as chunk:
+                    data = chunk.read(CHUNK_BYTES + 1)
+            except FileNotFoundError as error:
+                raise UploadError(409, "Missing chunks; retry upload") from error
+            received += len(data)
+            if not 0 < len(data) <= CHUNK_BYTES or received > size:
+                raise UploadError(409, "Size or chunk count mismatch")
+            if len(header) < 12:
+                header.extend(data[:12 - len(header)])
+            digest.update(data)
+            if output is not None:
+                output.write(data)
+
+        if received != size:
+            raise UploadError(409, "Size or chunk count mismatch")
+        if extension == "ogg":
+            valid_header = header.startswith(b"OggS")
+        else:
+            valid_header = header.startswith(b"RIFF") and header[8:12] == b"WAVE"
+        if not valid_header:
+            raise UploadError(422, "Audio container header missing")
+        return digest.hexdigest()
+
+    def matches_audio(self, path: Path, size: int, digest: str):
+        if not path.is_file() or path.stat().st_size != size:
+            return False
+        with path.open("rb") as audio:
+            return hashlib.file_digest(audio, "sha256").hexdigest() == digest
 
     def save_metadata(self, path: Path, metadata: dict):
         self.atomic_write(path, json.dumps(metadata, indent=2).encode())
@@ -157,8 +200,8 @@ class EmailQueue:
         key = (note_id, digest)
         if key not in self.accepted:
             with (path.parent / f"note.{extension}").open("rb") as recording:
-                audio = recording.read(MAX_NOTE_BYTES + 1)
-            if len(audio) > MAX_NOTE_BYTES or hashlib.sha256(audio).hexdigest() != digest:
+                audio = recording.read()
+            if hashlib.sha256(audio).hexdigest() != digest:
                 raise ValueError("Recording checksum mismatch")
             self.delivery.send(note_id, extension, digest, audio)
             self.accepted.add(key)

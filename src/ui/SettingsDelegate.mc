@@ -13,6 +13,10 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             app.showLengths(item);
             return;
         }
+        if (key == MENU_RETENTION) {
+            app.showRetention(item);
+            return;
+        }
         var setting = toggleForId(key);
         if (item instanceof WatchUi.ToggleMenuItem && setting != null) {
             Settings.setToggle(setting, item.isEnabled());
@@ -31,6 +35,7 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
         switch (id) {
             case SETTING_AUTO_RECORD:
             case SETTING_AUTO_SAVE:
+            case SETTING_NOISE_FILTER:
             case SETTING_VIBRATE_ON_RECORD:
             case SETTING_VIBRATE_ON_STOP:
             case SETTING_SOUND_ON_START:

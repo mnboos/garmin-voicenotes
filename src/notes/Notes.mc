@@ -6,11 +6,14 @@ import Toybox.Time;
 
 class Notes {
     const SEQUENCE_KEY = "sequence";
+    const CAPTURE_PROGRESS_KEY = "recordingProgress";
     const INSTALLATION_KEY = "installation";
+    const SECONDS_PER_DAY = 86400;
 
     var items as Lang.Array<Note>;
     function initialize() {
         items = NoteStorage.load();
+        restoreCaptureProgress();
         for (var i = items.size() - 1; i >= 0; i--) {
             var item = items[i];
             if (item.isState(NOTE_DELETING)) {
@@ -26,6 +29,35 @@ class Notes {
         }
         save();
     }
+    // One recording can be active. Its progress can be newer than the catalogue after a restart.
+    function restoreCaptureProgress() as Void {
+        var progress = Application.Storage.getValue(CAPTURE_PROGRESS_KEY);
+        if (!(progress instanceof Lang.Dictionary)) {
+            return;
+        }
+        var id = FieldDecode.string(progress["id"]);
+        var chunks = FieldDecode.number(progress["chunks"]);
+        var bytes = FieldDecode.number(progress["bytes"]);
+        var seconds = FieldDecode.number(progress["seconds"]);
+        if (id == null || chunks == null || bytes == null || seconds == null || seconds < 0) {
+            return;
+        }
+        for (var i = 0; i < items.size(); i++) {
+            var note = items[i];
+            if (note.id.equals(id) && (note.isState(NOTE_RECORDING) || note.isState(NOTE_DRAFT))) {
+                if (
+                    chunks > note.chunks &&
+                    bytes > note.bytes &&
+                    NoteStorage.hasChunk(id, chunks - 1)
+                ) {
+                    note.chunks = chunks;
+                    note.bytes = bytes;
+                    note.seconds = seconds;
+                }
+                return;
+            }
+        }
+    }
     function save() as Void {
         NoteStorage.save(items);
     }
@@ -34,9 +66,6 @@ class Notes {
         extension as Lang.String,
         state as NoteState
     ) as Note {
-        if (items.size() >= 40) {
-            throw new Lang.InvalidValueException("Storage full");
-        }
         var seq = Application.Storage.getValue(SEQUENCE_KEY);
         if (!(seq instanceof Lang.Number)) {
             seq = 0;
@@ -73,13 +102,18 @@ class Notes {
         return note;
     }
     function append(note as Note, data as Lang.ByteArray) as Void {
-        // Write audio before publishing it in the catalogue.
+        // Commit the audio block before updating its recovery information.
         var index = note.chunks;
         NoteStorage.writeChunk(note.id, index, data);
         note.chunks += 1;
         note.bytes += data.size();
         try {
-            save();
+            Application.Storage.setValue(CAPTURE_PROGRESS_KEY, {
+                "id" => note.id,
+                "chunks" => note.chunks,
+                "bytes" => note.bytes,
+                "seconds" => note.seconds
+            });
         } catch (e) {
             note.chunks -= 1;
             note.bytes -= data.size();
@@ -108,24 +142,34 @@ class Notes {
             :channels => f.channels as Audio.ChannelMode
         };
     }
+    // The phone can delete notes from storage while the app is open.
+    function reload() as Void {
+        items = NoteStorage.load();
+    }
     function remove(note as Note) as Void {
-        var previous = note.state;
-        note.state = NOTE_DELETING;
-        try {
-            save();
-        } catch (e) {
-            note.state = previous;
-            throw e;
+        NoteRemoval.remove(items, note);
+    }
+    function removeSynced(now as Lang.Number) as Void {
+        var days = Settings.retentionDays();
+        var changed = false;
+        for (var i = items.size() - 1; i >= 0; i--) {
+            var note = items[i];
+            if (!SyncTargets.delivered(note)) {
+                changed = changed || note.synced != 0;
+                note.synced = 0;
+            } else if (note.synced == 0) {
+                note.synced = now;
+                changed = true;
+            }
+            if (note.synced > 0 && days >= 0 && now - note.synced >= days * SECONDS_PER_DAY) {
+                remove(note);
+            }
         }
-        finishRemoval(note);
+        if (changed) {
+            save();
+        }
     }
     function finishRemoval(note as Note) as Void {
-        for (var i = 0; i < note.chunks; i++) {
-            NoteStorage.deleteChunk(note.id, i);
-        }
-        NoteStorage.deletePhoneReceipt(note.id);
-        SyncTargets.clear(note);
-        items.remove(note);
-        save();
+        NoteRemoval.finish(items, note);
     }
 }

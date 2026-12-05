@@ -45,6 +45,7 @@ module PhoneSync {
             case PHONE_NEXT:
             case PHONE_READ:
             case PHONE_SAVED:
+            case PHONE_DELETE:
                 return op as PhoneOperation;
         }
         return null;
@@ -108,6 +109,8 @@ module PhoneSync {
                 return block(request.id, request.offset, request.sealed);
             } else if (PHONE_SAVED.equals(request.operation)) {
                 return confirm(request.id, request.bytes, request.mac);
+            } else if (PHONE_DELETE.equals(request.operation)) {
+                return remove(request.id, request.mac);
             }
         } catch (e) {
             Log.warn("Handle phone sync request", e);
@@ -218,6 +221,38 @@ module PhoneSync {
         return { PHONE_FIELD_OPERATION => PHONE_CONFIRMED, PHONE_FIELD_NOTE_ID => note.id };
     }
 
+    // The paired phone deleted its copy and asks the watch to delete the recording too. A note
+    // the watch no longer has is "missing", which the phone takes as done.
+    function remove(id as Lang.String?, mac as Lang.String?) as PhoneResponse {
+        var keys = PhoneCrypto.keys();
+        if (keys == null || !PhoneCrypto.deletedBy(keys, id, mac)) {
+            return locked(id);
+        }
+        var items = catalogue();
+        for (var i = 0; i < items.size(); i++) {
+            var note = items[i];
+            if (!note.id.equals(id)) {
+                continue;
+            }
+            // The phone only knows sent recordings. Keep one that is still being captured.
+            if (note.isState(NOTE_RECORDING) || note.isState(NOTE_DRAFT)) {
+                return { PHONE_FIELD_OPERATION => PHONE_ERROR };
+            }
+            NoteRemoval.remove(items, note);
+            return { PHONE_FIELD_OPERATION => PHONE_DELETED, PHONE_FIELD_NOTE_ID => note.id };
+        }
+        return missing(id);
+    }
+
+    // Answers a request the app cannot carry out now. The phone keeps a deletion for later.
+    function busy(request as PhoneRequest) as PhoneResponse {
+        return {
+            PHONE_FIELD_VERSION => PROTOCOL_VERSION,
+            PHONE_FIELD_REQUEST_ID => request.requestId,
+            PHONE_FIELD_OPERATION => PHONE_ERROR
+        };
+    }
+
     function readBlock(
         note as Note,
         offset as Lang.Number,
@@ -254,6 +289,9 @@ module PhoneStatus {
         }
         if (PHONE_CONFIRMED.equals(op)) {
             return "Sent to phone";
+        }
+        if (PHONE_DELETED.equals(op)) {
+            return "Deleted by phone";
         }
         if (PHONE_MISSING.equals(op)) {
             return "Note unavailable";
