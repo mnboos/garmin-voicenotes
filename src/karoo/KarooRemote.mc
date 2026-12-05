@@ -2,7 +2,7 @@ import Toybox.BluetoothLowEnergy;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// See docs/ble-button-protocol.md in karoo-homeassistant.
+/** BLE packet format defined in docs/ble-button-protocol.md in karoo-homeassistant. */
 module KarooWire {
     const SERVICE_UUID = "f2a6c1e0-6b61-726f-6f00-000000000001";
     const COMMAND_UUID = "f2a6c1e0-6b61-726f-6f00-000000000002";
@@ -37,9 +37,12 @@ enum KarooPhase {
     KAROO_WRITING_STATE
 }
 
-// Receives button presses from a Karoo and reports the recording state back.
-// Connect IQ allows one BLE delegate per app, so this steps aside (pause/resume) while
-// DirectPhoneSync owns Bluetooth.
+/**
+ * Receives Karoo button presses and reports the watch's recording state.
+ *
+ * Connect IQ allows one BLE delegate per app and one request at a time.
+ * The remote pauses while DirectPhoneSync owns Bluetooth.
+ */
 class KarooRemote extends BluetoothLowEnergy.BleDelegate {
     private const ENABLE_NOTIFICATIONS = [0x01, 0x00]b;
     private var app as VoicenotesApp;
@@ -112,7 +115,7 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
         }
     }
 
-    // The Karoo advertises with a new address after disconnecting.
+    /** Drops the old pairing because the Karoo advertises with a new address. */
     private function disconnect() as Void {
         var peer = device;
         device = null;
@@ -221,11 +224,11 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
         descriptor as BluetoothLowEnergy.Descriptor,
         status as BluetoothLowEnergy.Status
     ) as Void {
-        if (
-            phase != KAROO_SUBSCRIBING ||
-            !BluetoothLowEnergy.cccdUuid().equals(descriptor.getUuid()) ||
-            !isPeerCharacteristic(descriptor.getCharacteristic(), commandUuid)
-        ) {
+        var isSubscriptionResponse =
+            phase == KAROO_SUBSCRIBING &&
+            BluetoothLowEnergy.cccdUuid().equals(descriptor.getUuid()) &&
+            isPeerCharacteristic(descriptor.getCharacteristic(), commandUuid);
+        if (!isSubscriptionResponse) {
             return;
         }
         if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
@@ -242,19 +245,16 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
         characteristic as BluetoothLowEnergy.Characteristic,
         value as Lang.ByteArray
     ) as Void {
-        if (
-            !isConnected() ||
-            !isPeerCharacteristic(characteristic, commandUuid) ||
-            value.size() < KarooWire.COMMAND_PACKET_BYTES
-        ) {
+        var isCommandNotification =
+            isConnected() && isPeerCharacteristic(characteristic, commandUuid);
+        if (!isCommandNotification || value.size() < KarooWire.COMMAND_PACKET_BYTES) {
             return;
         }
         var sequence = value[KarooWire.SEQUENCE_INDEX];
         var command = value[KarooWire.COMMAND_INDEX];
-        if (
-            sequence == lastSequence ||
-            (command != KAROO_TOGGLE && command != KAROO_START && command != KAROO_STOP)
-        ) {
+        var isKnownCommand =
+            command == KAROO_TOGGLE || command == KAROO_START || command == KAROO_STOP;
+        if (sequence == lastSequence || !isKnownCommand) {
             return;
         }
         lastSequence = sequence;
@@ -266,7 +266,9 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
         characteristic as BluetoothLowEnergy.Characteristic,
         status as BluetoothLowEnergy.Status
     ) as Void {
-        if (phase != KAROO_WRITING_STATE || !isPeerCharacteristic(characteristic, stateUuid)) {
+        var isStateWriteResponse =
+            phase == KAROO_WRITING_STATE && isPeerCharacteristic(characteristic, stateUuid);
+        if (!isStateWriteResponse) {
             return;
         }
         phase = KAROO_READY;
@@ -288,7 +290,6 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
         );
     }
 
-    // Connect IQ allows one outstanding BLE request.
     function reportState() as Void {
         var characteristic = stateCharacteristic;
         if (phase != KAROO_READY || characteristic == null) {
