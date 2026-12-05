@@ -5,6 +5,8 @@ import Toybox.System;
 import Toybox.WatchUi;
 
 class HomeView extends WatchUi.View {
+    private const KAROO_LABEL_Y_FRACTION = 0.24;
+
     var app as VoicenotesApp;
     var startButtonAngle as Lang.Float? = null;
     var startButtonX as Lang.Float? = null;
@@ -118,21 +120,21 @@ class HomeView extends WatchUi.View {
             }
         }
     }
-    // Small "Karoo" label under the title: green once a Karoo is listening.
     function drawKarooStatus(dc as Graphics.Dc) as Void {
         var remote = app.karooRemote;
         if (remote == null) {
             return;
         }
+        var connected = remote.isConnected();
         dc.setColor(
-            remote.isConnected() ? Graphics.COLOR_GREEN : Graphics.COLOR_DK_GRAY,
+            connected ? Graphics.COLOR_GREEN : Graphics.COLOR_DK_GRAY,
             Graphics.COLOR_TRANSPARENT
         );
         dc.drawText(
             dc.getWidth() / 2,
-            dc.getHeight() * 0.24,
+            dc.getHeight() * KAROO_LABEL_Y_FRACTION,
             Graphics.FONT_XTINY,
-            remote.isConnected() ? "Karoo" : "Karoo...",
+            connected ? "Karoo" : "Karoo...",
             Graphics.TEXT_JUSTIFY_CENTER
         );
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);

@@ -23,7 +23,7 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             if (SETTING_PHONE_SYNC.equals(setting) && app has :phoneSyncChanged) {
                 app.phoneSyncChanged();
             } else if (SETTING_KAROO_REMOTE.equals(setting)) {
-                app.karooRemoteChanged();
+                app.updateKarooRemote();
             }
         }
     }
