@@ -13,7 +13,8 @@ enum ToggleSetting {
     SETTING_VIBRATE_ON_STOP = "vibrateOnStop",
     SETTING_SOUND_ON_START = "soundOnStart",
     SETTING_SOUND_ON_STOP = "soundOnStop",
-    SETTING_WARN_BEFORE_END = "warnBeforeEnd"
+    SETTING_WARN_BEFORE_END = "warnBeforeEnd",
+    SETTING_KAROO_REMOTE = "karooRemote"
 }
 
 (:background)

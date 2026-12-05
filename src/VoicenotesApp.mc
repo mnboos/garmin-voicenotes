@@ -29,6 +29,7 @@ class VoicenotesApp extends Application.AppBase {
     var directSync as DirectPhoneSync? = null;
     (:companion)
     var directProfileReady as Lang.Boolean = false;
+    var karooRemote as KarooRemote? = null;
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
     var autoStartPending as Lang.Boolean = false;
@@ -53,6 +54,7 @@ class VoicenotesApp extends Application.AppBase {
         }
         timer = new Timer.Timer();
         timer.start(method(:tick), 1000, true);
+        updateKarooRemote();
         if (self has :saveDemoNote) {
             recorder.message = "START saves sample";
         } else {
@@ -178,6 +180,7 @@ class VoicenotesApp extends Application.AppBase {
         }
         var sync = new DirectPhoneSync(self);
         directSync = sync;
+        updateKarooRemote();
         showPhoneStatus("Looking for Android inbox");
         sync.start();
     }
@@ -190,6 +193,7 @@ class VoicenotesApp extends Application.AppBase {
                 pairing.cancel();
             }
             sync.stop();
+            updateKarooRemote();
         }
     }
     (:companion, :typecheck(disableBackgroundCheck))
@@ -277,6 +281,9 @@ class VoicenotesApp extends Application.AppBase {
             tickSimulatorTest();
         }
         recorder.tick();
+        if (karooRemote != null) {
+            karooRemote.reportState();
+        }
         if (!recorder.active && !recorder.awaitingDecision && player == null && !browsingNotes) {
             upload.tick();
             cleanupTicks = (cleanupTicks + 1) % 60;
@@ -296,6 +303,8 @@ class VoicenotesApp extends Application.AppBase {
             return;
         }
         timer.stop();
+        timer = null;
+        updateKarooRemote();
         recorder.shutdown();
         Audio.Output.stop();
         if (self has :stopPhoneSync) {
@@ -308,8 +317,19 @@ class VoicenotesApp extends Application.AppBase {
             Background.registerForTemporalEvent(new Time.Duration(300));
         }
     }
-    (:companion)
+    (:typecheck(disableBackgroundCheck))
     function onSettingsChanged() as Void {
+        // Only while the app is open; the background service has no UI or recorder.
+        if (timer == null) {
+            return;
+        }
+        updateKarooRemote();
+        if (self has :companionSettingsChanged) {
+            companionSettingsChanged();
+        }
+    }
+    (:companion, :typecheck(disableBackgroundCheck))
+    function companionSettingsChanged() as Void {
         if (phoneSyncActive != PhoneSync.enabled()) {
             phoneSyncChanged();
             WatchUi.requestUpdate();
@@ -405,6 +425,17 @@ class VoicenotesApp extends Application.AppBase {
                 null
             )
         );
+        if (Toybox has :BluetoothLowEnergy) {
+            menu.addItem(
+                new WatchUi.ToggleMenuItem(
+                    "Karoo remote",
+                    "Record from a Karoo button",
+                    SETTING_KAROO_REMOTE,
+                    Settings.readToggle(SETTING_KAROO_REMOTE),
+                    null
+                )
+            );
+        }
         menu.addItem(
             new WatchUi.MenuItem(
                 "After sync",
@@ -477,6 +508,60 @@ class VoicenotesApp extends Application.AppBase {
         WatchUi.pushView(menu, new RetentionDelegate(self, parent), WatchUi.SLIDE_UP);
     }
     (:typecheck(disableBackgroundCheck))
+    function updateKarooRemote() as Void {
+        var remote = karooRemote;
+        if (
+            timer == null ||
+            !(Toybox has :BluetoothLowEnergy) ||
+            !Settings.readToggle(SETTING_KAROO_REMOTE)
+        ) {
+            karooRemote = null;
+            if (remote != null) {
+                remote.pause();
+            }
+        } else {
+            if (remote == null) {
+                remote = new KarooRemote(self);
+                karooRemote = remote;
+            }
+            // Only one delegate can use Bluetooth.
+            if (self has :directSync && directSync != null) {
+                remote.pause();
+            } else {
+                remote.start();
+            }
+        }
+        WatchUi.requestUpdate();
+    }
+    (:typecheck(disableBackgroundCheck))
+    function karooCommand(command as KarooCommand) as Void {
+        switch (command) {
+            case KAROO_TOGGLE:
+                toggle();
+                break;
+            case KAROO_START:
+                if (isIdle()) {
+                    startRecording();
+                }
+                break;
+            case KAROO_STOP:
+                if (recorder.active) {
+                    recorder.stop();
+                } else if (recorder.awaitingDecision) {
+                    recorder.resolveDraft(true);
+                }
+                break;
+        }
+        WatchUi.requestUpdate();
+    }
+    (:typecheck(disableBackgroundCheck))
+    function karooState() as KarooRecordingState {
+        if (recorder.finishing || recorder.awaitingDecision) {
+            return KAROO_BUSY;
+        }
+        return recorder.active ? KAROO_RECORDING : KAROO_IDLE;
+    }
+    (:typecheck(disableBackgroundCheck))
     function toggle() as Void {
         if (player != null) {
             stopPlayback();
@@ -487,10 +572,14 @@ class VoicenotesApp extends Application.AppBase {
         } else if (recorder.active) {
             recorder.stop();
         } else if (!upload.busy) {
-            upload.message = "";
-            phoneMessage = "";
-            recorder.start();
+            startRecording();
         }
+    }
+    (:typecheck(disableBackgroundCheck))
+    private function startRecording() as Void {
+        upload.message = "";
+        phoneMessage = "";
+        recorder.start();
     }
     (:typecheck(disableBackgroundCheck))
     function showNotes() as Void {

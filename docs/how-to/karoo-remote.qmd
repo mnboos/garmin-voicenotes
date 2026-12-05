@@ -1,0 +1,38 @@
+---
+title: Record from a Karoo button
+---
+
+A button on a Hammerhead Karoo bike computer can start and stop recordings on the watch over Bluetooth. The Karoo needs the [Karoo Home Assistant extension](https://github.com/mnboos/karoo-homeassistant) with a slot set up as a Bluetooth button.
+
+## Set up the Karoo
+
+1. In the extension's settings on the Karoo, edit a button slot and choose **Bluetooth**.
+2. Pick the **Toggle** command, name the button (for example *Record*) and tap **OK**, then **Save**. Allow the Bluetooth permission if the Karoo asks for it.
+3. Add the slot's data field (*HA Button N*, or the *⬡* variant) to a ride page.
+
+## Set up the watch
+
+1. Open Voicenotes and go to **Saved notes**: tap the bottom of the screen, or press DOWN or MENU. Open **Settings** at the end of the list.
+2. Turn on **Karoo remote**. You can also turn it on in the app settings in Garmin Connect.
+3. Go back to the home screen. *Karoo...* under the title means the watch is searching. *Karoo* in green means it is connected.
+
+The watch only connects while Voicenotes is open. Scanning uses some battery, so the setting is off by default.
+
+## Record
+
+- **Tap the Karoo button** to start a recording, and tap it again to stop. If *Auto-save* is off, a tap while the watch asks *Keep this recording?* saves the note.
+- **Check the Karoo field:**
+  - red *● REC* while the watch records
+  - amber while it starts or saves
+  - green when it is ready
+  - grey *no device* when no watch is connected
+
+The Start and Stop commands also work: *Start* only starts when the watch is idle, and *Stop* stops or saves.
+
+## Direct Bluetooth sync
+
+**Direct Bluetooth** sync to Android pauses the Karoo connection, because a watch app can use only one Bluetooth handler at a time. The watch reconnects to the Karoo when the sync ends.
+
+## Protocol
+
+The Karoo is a BLE peripheral and the watch connects as the central. The Karoo extension repository describes the service and payloads in [docs/ble-button-protocol.md](https://github.com/mnboos/karoo-homeassistant/blob/master/docs/ble-button-protocol.md).

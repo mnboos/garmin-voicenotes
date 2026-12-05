@@ -17,5 +17,6 @@
     <property id="noiseFilter" type="boolean">false</property>
     <property id="maxSeconds" type="number">60</property>
     <property id="warnBeforeEnd" type="boolean">true</property>
+    <property id="karooRemote" type="boolean">false</property>
     <property id="retentionDays" type="number">-1</property>
 </properties>
