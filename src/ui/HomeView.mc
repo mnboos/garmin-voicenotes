@@ -141,7 +141,14 @@ class HomeView extends WatchUi.View {
                 Rez.Styles.system_loc__hint_button_left_bottom has :x
             ) {
                 var hint = Rez.Styles.system_loc__hint_button_left_bottom;
-                return hintButtonAngle(centerX, centerY, hint.x, hint.y);
+                var x = hint.x;
+                var y = hint.y;
+                if (
+                    (x instanceof Lang.Number || x instanceof Lang.Float) &&
+                    (y instanceof Lang.Number || y instanceof Lang.Float)
+                ) {
+                    return hintButtonAngle(centerX, centerY, x, y);
+                }
             }
             return (210 * Math.PI) / 180.0;
         }
