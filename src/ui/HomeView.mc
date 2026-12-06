@@ -140,9 +140,8 @@ class HomeView extends WatchUi.View {
                 Rez.Styles has :system_loc__hint_button_left_bottom &&
                 Rez.Styles.system_loc__hint_button_left_bottom has :x
             ) {
-                var hint = Rez.Styles.system_loc__hint_button_left_bottom;
-                var x = hint.x;
-                var y = hint.y;
+                var x = Rez.Styles.system_loc__hint_button_left_bottom.x;
+                var y = Rez.Styles.system_loc__hint_button_left_bottom.y;
                 if (
                     (x instanceof Lang.Number || x instanceof Lang.Float) &&
                     (y instanceof Lang.Number || y instanceof Lang.Float)
