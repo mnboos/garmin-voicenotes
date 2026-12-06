@@ -141,7 +141,7 @@ class HomeView extends WatchUi.View {
                 Rez.Styles.system_loc__hint_button_left_bottom has :x
             ) {
                 var hint = Rez.Styles.system_loc__hint_button_left_bottom;
-                return Math.atan2(centerY - (hint.y + 18), hint.x - centerX).toFloat();
+                return hintButtonAngle(centerX, centerY, hint.x, hint.y);
             }
             return (210 * Math.PI) / 180.0;
         }
@@ -161,6 +161,14 @@ class HomeView extends WatchUi.View {
             buttonY = Rez.Styles.system_loc__hint_button_right_top.y + 18;
         }
         return Math.atan2(centerY - buttonY, buttonX - centerX).toFloat();
+    }
+    function hintButtonAngle(
+        centerX as Lang.Float,
+        centerY as Lang.Float,
+        buttonX as Lang.Number or Lang.Float,
+        buttonY as Lang.Number or Lang.Float
+    ) as Lang.Float {
+        return Math.atan2(centerY - (buttonY + 18), buttonX - centerX).toFloat();
     }
     function drawButtonHint(dc as Graphics.Dc) as Void {
         var centerX = dc.getWidth() / 2.0;
