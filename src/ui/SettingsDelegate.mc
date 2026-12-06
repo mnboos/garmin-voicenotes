@@ -17,6 +17,16 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             app.showRetention(item);
             return;
         }
+        if (key == MENU_RECORD_BUTTON) {
+            var position =
+                Settings.recordButton() == Settings.RECORD_BUTTON_BOTTOM_LEFT
+                    ? Settings.RECORD_BUTTON_TOP_RIGHT
+                    : Settings.RECORD_BUTTON_BOTTOM_LEFT;
+            Settings.setRecordButton(position);
+            item.setSubLabel(RecordButton.label(position));
+            WatchUi.requestUpdate();
+            return;
+        }
         var setting = toggleForId(key);
         if (item instanceof WatchUi.ToggleMenuItem && setting != null) {
             Settings.setToggle(setting, item.isEnabled());
