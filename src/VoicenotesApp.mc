@@ -564,7 +564,9 @@ class VoicenotesApp extends Application.AppBase {
     (:typecheck(disableBackgroundCheck))
     function showSync() as Void {
         var menu = new WatchUi.Menu2({ :title => "Sync" });
-        menu.addItem(new WatchUi.MenuItem("Sync now", "Through Garmin Connect", MENU_SYNC_NOW, null));
+        menu.addItem(
+            new WatchUi.MenuItem("Sync now", "Through Garmin Connect", MENU_SYNC_NOW, null)
+        );
         menu.addItem(
             new WatchUi.MenuItem("Direct Bluetooth", "To the companion app", MENU_DIRECT_SYNC, null)
         );
