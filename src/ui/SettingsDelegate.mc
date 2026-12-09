@@ -18,10 +18,8 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             return;
         }
         if (key == MENU_RECORD_BUTTON) {
-            var position =
-                Settings.recordButton() == Settings.RECORD_BUTTON_BOTTOM_LEFT
-                    ? Settings.RECORD_BUTTON_TOP_RIGHT
-                    : Settings.RECORD_BUTTON_BOTTOM_LEFT;
+            // Top right, then bottom left, then auto.
+            var position = (Settings.recordButton() + 1) % 3;
             Settings.setRecordButton(position);
             item.setSubLabel(RecordButton.label(position));
             WatchUi.requestUpdate();

@@ -1,3 +1,4 @@
+import Toybox.Activity;
 import Toybox.Lang;
 import Toybox.System;
 
@@ -16,13 +17,34 @@ module RecordButton {
         return (settings.inputButtons & System.BUTTON_INPUT_DOWN) != 0;
     }
 
+    // A ride counts until it is saved or discarded, including while paused.
+    function cyclingActivityRunning() as Lang.Boolean {
+        if (!(Activity has :getProfileInfo)) {
+            return false;
+        }
+        var timerState = Activity.getActivityInfo().timerState;
+        if (timerState == null || timerState == Activity.TIMER_STATE_OFF) {
+            return false;
+        }
+        var sport = Activity.getProfileInfo().sport;
+        return sport == Activity.SPORT_CYCLING || sport == Activity.SPORT_E_BIKING;
+    }
+
     function bottomLeft() as Lang.Boolean {
-        return (
-            Settings.recordButton() == Settings.RECORD_BUTTON_BOTTOM_LEFT && bottomLeftAvailable()
-        );
+        var position = Settings.recordButton();
+        if (position == Settings.RECORD_BUTTON_BOTTOM_LEFT) {
+            return bottomLeftAvailable();
+        }
+        if (position == Settings.RECORD_BUTTON_AUTO) {
+            return bottomLeftAvailable() && cyclingActivityRunning();
+        }
+        return false;
     }
 
     function label(position as Lang.Number) as Lang.String {
+        if (position == Settings.RECORD_BUTTON_AUTO) {
+            return "Auto (bottom left on bike)";
+        }
         return position == Settings.RECORD_BUTTON_BOTTOM_LEFT ? "Bottom left" : "Top right";
     }
 

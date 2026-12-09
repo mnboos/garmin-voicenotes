@@ -194,6 +194,20 @@ function syncedNoteFollowsRetentionSetting(logger as Test.Logger) as Lang.Boolea
     return true;
 }
 
+(:test)
+function recordButtonAutoStaysTopRightWithoutRide(logger as Test.Logger) as Lang.Boolean {
+    Application.Properties.setValue(Settings.RECORD_BUTTON, 7);
+    Test.assertEqual(Settings.RECORD_BUTTON_TOP_RIGHT, Settings.recordButton());
+    Settings.setRecordButton(Settings.RECORD_BUTTON_BOTTOM_LEFT);
+    Test.assertEqual(Settings.RECORD_BUTTON_BOTTOM_LEFT, Settings.recordButton());
+    Settings.setRecordButton(Settings.RECORD_BUTTON_AUTO);
+    Test.assertEqual(Settings.RECORD_BUTTON_AUTO, Settings.recordButton());
+    // No activity runs in the test simulator.
+    Test.assert(!RecordButton.bottomLeft());
+    Settings.setRecordButton(Settings.RECORD_BUTTON_TOP_RIGHT);
+    return true;
+}
+
 const TEST_OPUS_PRE_SKIP = 312;
 const TEST_OPUS_GRANULES_PER_MS = 48;
 const TEST_OPUS_PAGE_MS = 1000;

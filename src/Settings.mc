@@ -25,6 +25,7 @@ module Settings {
     const RECORD_BUTTON = "recordButton";
     const RECORD_BUTTON_TOP_RIGHT = 0;
     const RECORD_BUTTON_BOTTOM_LEFT = 1;
+    const RECORD_BUTTON_AUTO = 2;
 
     function readToggle(key as ToggleSetting) as Lang.Boolean {
         var value = Application.Properties.getValue(key);
@@ -74,9 +75,13 @@ module Settings {
 
     function recordButton() as Lang.Number {
         var value = Application.Properties.getValue(RECORD_BUTTON);
-        return value instanceof Lang.Number && value == RECORD_BUTTON_BOTTOM_LEFT
-            ? RECORD_BUTTON_BOTTOM_LEFT
-            : RECORD_BUTTON_TOP_RIGHT;
+        if (
+            value instanceof Lang.Number &&
+            (value == RECORD_BUTTON_BOTTOM_LEFT || value == RECORD_BUTTON_AUTO)
+        ) {
+            return value;
+        }
+        return RECORD_BUTTON_TOP_RIGHT;
     }
 
     function setRecordButton(position as Lang.Number) as Void {

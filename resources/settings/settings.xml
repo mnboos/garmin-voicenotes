@@ -39,6 +39,7 @@
         <settingConfig type="list">
             <listEntry value="0">@Strings.RecordButtonTopRight</listEntry>
             <listEntry value="1">@Strings.RecordButtonBottomLeft</listEntry>
+            <listEntry value="2">@Strings.RecordButtonAuto</listEntry>
         </settingConfig>
     </setting>
 </settings>
