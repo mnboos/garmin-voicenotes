@@ -36,7 +36,7 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
         }
     }
     function onMenu() as Lang.Boolean {
-        app.showNotes();
+        app.showSettings();
         return true;
     }
     function onNextPage() as Lang.Boolean {

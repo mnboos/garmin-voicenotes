@@ -13,19 +13,19 @@ Record a voice note on your Garmin watch and listen to it right on your wrist. Y
 2. Press **START** or tap the microphone to record.
 3. Press **START** or **BACK**, or tap the stop icon, to save.
 
-Recordings stop after one minute by default. In **Saved notes → Settings**, you can change **Max length**, turn on **Auto-record**, turn on **Noise filter**, or adjust vibration. **Noise filter** is off by default. Watches without noise reduction ignore it.
+Recordings stop after one minute by default. To open **Settings**, hold **UP** (**MENU**) on the main screen. On touch watches without a MENU button, choose **Settings** at the end of **Saved notes**. Under **Settings → Recording**, you can change **Max length** and turn on **Auto-record** or **Noise filter**. Under **Settings → Alerts**, you can choose vibration and sound at the start and end of a recording. **Noise filter** is off by default. Watches without noise reduction ignore it.
 
 New recordings use mono audio.
 
 ## Play or delete {#listen-to-or-delete-a-note}
 
-1. From the main screen, tap the list icon at the bottom or press **MENU** or **DOWN** to open **Saved notes**.
+1. From the main screen, tap the list icon at the bottom or press **DOWN** to open **Saved notes**.
 2. Select a recording.
 3. Tap the screen or press **START** to play.
 
 To remove a recording, open it, swipe left or choose **MENU → Delete**, then select **Delete permanently**.
 
-To clean up synced recordings automatically, open **Saved notes → Settings → After sync** and choose:
+To clean up synced recordings automatically, open **Settings → Sync → After sync** and choose:
 
 - **Delete** to remove a recording as soon as it is synced.
 - **Delete after 30 days** to keep synced recordings for 30 days, like a wastebin, then remove them.

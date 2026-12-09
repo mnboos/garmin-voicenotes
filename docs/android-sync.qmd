@@ -27,7 +27,7 @@ The watch sends recordings only to the phone it is paired with. Pairing another 
 
 1. Open Voicenotes on your watch and phone.
 2. Select your fēnix 8 in the phone’s inbox if Garmin Connect lists several watches.
-3. Tap **Sync now** on your phone or choose **Saved notes → Sync now** on the watch.
+3. Tap **Sync now** on your phone or choose **Saved notes → Sync → Sync now** on the watch.
 
 **On phone** confirms that the phone saved a copy. You can play or share the recording from the inbox.
 
@@ -35,7 +35,7 @@ The watch sends recordings only to the phone it is paired with. Pairing another 
 
 1. In Voicenotes Companion on Android, open **Settings → Direct Bluetooth**.
 2. Turn on **Sync without Garmin Connect**. If Android asks, allow access to **Nearby devices**.
-3. On your watch, open Voicenotes and choose **Saved notes → Direct Bluetooth**.
+3. On your watch, open Voicenotes and choose **Saved notes → Sync → Direct Bluetooth**.
 4. Keep Voicenotes open on the watch until the transfer finishes.
 
 **On Android**, the switch shows whether Direct Bluetooth is enabled. The app saves your choice between launches. Turn the switch off to use Garmin Connect for sync again.
@@ -55,12 +55,12 @@ Pairing needs the watch app open, so pair once before relying on sync with the a
 
 ## Turn off phone sync
 
-Sync to the companion is on by default. To keep recordings off your phone, turn off **Saved notes → Settings → Phone sync** on the watch, or **Sync recordings to the Android companion** in the app settings in Garmin Connect. The watch then ignores requests from the companion, also with the watch app closed, and hides **Sync now**. Uploads to your own receivers keep working.
+Sync to the companion is on by default. To keep recordings off your phone, turn off **Settings → Sync → Phone sync** on the watch, or **Sync recordings to the Android companion** in the app settings in Garmin Connect. The watch then ignores requests from the companion, also with the watch app closed, and hides **Sync** in **Saved notes**. Uploads to your own receivers keep working.
 
 ## If a transfer pauses
 
 - **Garmin Connect.** Open Voicenotes on both devices and tap **Sync now** again.
-- **Direct Bluetooth.** Open Voicenotes on both devices and choose **Saved notes → Direct Bluetooth** on your watch.
+- **Direct Bluetooth.** Open Voicenotes on both devices and choose **Saved notes → Sync → Direct Bluetooth** on your watch.
 
 To let an active transfer continue for up to three minutes while the phone is locked, turn on **Allow sync to finish while locked** and grant the requested permissions.
 
