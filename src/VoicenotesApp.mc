@@ -372,7 +372,20 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:typecheck(disableBackgroundCheck))
     function showSettings() as Void {
+        if (!isIdle()) {
+            return;
+        }
         var menu = new WatchUi.Menu2({ :title => "Settings" });
+        menu.addItem(
+            new WatchUi.MenuItem("Recording", "Length, auto-record", MENU_GROUP_RECORDING, null)
+        );
+        menu.addItem(new WatchUi.MenuItem("Alerts", "Vibration, sound", MENU_GROUP_ALERTS, null));
+        menu.addItem(new WatchUi.MenuItem("Sync", "Phone, cleanup", MENU_GROUP_SYNC, null));
+        WatchUi.pushView(menu, new SettingsGroupDelegate(self), WatchUi.SLIDE_UP);
+    }
+    (:typecheck(disableBackgroundCheck))
+    function showRecordingSettings() as Void {
+        var menu = new WatchUi.Menu2({ :title => "Recording" });
         menu.addItem(
             new WatchUi.ToggleMenuItem(
                 "Auto-record",
@@ -382,12 +395,7 @@ class VoicenotesApp extends Application.AppBase {
                 null
             )
         );
-        addSettingToggle(menu, "Vibrate at start", SETTING_VIBRATE_ON_RECORD);
-        addSettingToggle(menu, "Vibrate at end", SETTING_VIBRATE_ON_STOP);
-        addSettingToggle(menu, "Sound at start", SETTING_SOUND_ON_START);
-        addSettingToggle(menu, "Sound at end", SETTING_SOUND_ON_STOP);
         addSettingToggle(menu, "Auto-save", SETTING_AUTO_SAVE);
-        addSettingToggle(menu, "Noise filter", SETTING_NOISE_FILTER);
         menu.addItem(
             new WatchUi.MenuItem(
                 "Max length",
@@ -405,14 +413,31 @@ class VoicenotesApp extends Application.AppBase {
                 null
             )
         );
-        menu.addItem(
-            new WatchUi.MenuItem(
-                "After sync",
-                retentionLabel(Settings.retentionDays()),
-                MENU_RETENTION,
-                null
-            )
-        );
+        addSettingToggle(menu, "Noise filter", SETTING_NOISE_FILTER);
+        if (RecordButton.bottomLeftAvailable()) {
+            menu.addItem(
+                new WatchUi.MenuItem(
+                    "Record button",
+                    RecordButton.label(Settings.recordButton()),
+                    MENU_RECORD_BUTTON,
+                    null
+                )
+            );
+        }
+        WatchUi.pushView(menu, new SettingsDelegate(self), WatchUi.SLIDE_LEFT);
+    }
+    (:typecheck(disableBackgroundCheck))
+    function showAlertSettings() as Void {
+        var menu = new WatchUi.Menu2({ :title => "Alerts" });
+        addSettingToggle(menu, "Vibrate at start", SETTING_VIBRATE_ON_RECORD);
+        addSettingToggle(menu, "Vibrate at end", SETTING_VIBRATE_ON_STOP);
+        addSettingToggle(menu, "Sound at start", SETTING_SOUND_ON_START);
+        addSettingToggle(menu, "Sound at end", SETTING_SOUND_ON_STOP);
+        WatchUi.pushView(menu, new SettingsDelegate(self), WatchUi.SLIDE_LEFT);
+    }
+    (:typecheck(disableBackgroundCheck))
+    function showSyncSettings() as Void {
+        var menu = new WatchUi.Menu2({ :title => "Sync" });
         if (self has :phoneSyncChanged) {
             menu.addItem(
                 new WatchUi.ToggleMenuItem(
@@ -424,7 +449,15 @@ class VoicenotesApp extends Application.AppBase {
                 )
             );
         }
-        WatchUi.pushView(menu, new SettingsDelegate(self), WatchUi.SLIDE_UP);
+        menu.addItem(
+            new WatchUi.MenuItem(
+                "After sync",
+                retentionLabel(Settings.retentionDays()),
+                MENU_RETENTION,
+                null
+            )
+        );
+        WatchUi.pushView(menu, new SettingsDelegate(self), WatchUi.SLIDE_LEFT);
     }
     (:typecheck(disableBackgroundCheck))
     function addSettingToggle(
@@ -499,12 +532,8 @@ class VoicenotesApp extends Application.AppBase {
         }
         var menu = new WatchUi.Menu2({ :title => "Saved notes" });
         if (self has :syncNow && phoneSyncActive) {
-            menu.addItem(new WatchUi.MenuItem("Sync now", null, MENU_SYNC_NOW, null));
-            if (Toybox has :BluetoothLowEnergy) {
-                menu.addItem(
-                    new WatchUi.MenuItem("Direct Bluetooth", null, MENU_DIRECT_SYNC, null)
-                );
-            }
+            var via = Toybox has :BluetoothLowEnergy ? "Phone / Bluetooth" : null;
+            menu.addItem(new WatchUi.MenuItem("Sync", via, MENU_SYNC, null));
         }
         if (self has :saveDemoNote) {
             menu.addItem(new WatchUi.MenuItem("Save sample WAV", null, MENU_SAVE_SAMPLE, null));
@@ -525,9 +554,23 @@ class VoicenotesApp extends Application.AppBase {
         if (!hasNotes) {
             menu.addItem(new WatchUi.MenuItem("No notes yet", null, MENU_EMPTY, null));
         }
-        menu.addItem(new WatchUi.MenuItem("Settings", "Recording options", MENU_SETTINGS, null));
+        // Without a MENU button, Saved notes is the only way into Settings.
+        if ((System.getDeviceSettings().inputButtons & System.BUTTON_INPUT_MENU) == 0) {
+            menu.addItem(new WatchUi.MenuItem("Settings", null, MENU_SETTINGS, null));
+        }
         browsingNotes = true;
         WatchUi.pushView(menu, new NotesDelegate(self, menu), WatchUi.SLIDE_UP);
+    }
+    (:typecheck(disableBackgroundCheck))
+    function showSync() as Void {
+        var menu = new WatchUi.Menu2({ :title => "Sync" });
+        menu.addItem(
+            new WatchUi.MenuItem("Sync now", "Through Garmin Connect", MENU_SYNC_NOW, null)
+        );
+        menu.addItem(
+            new WatchUi.MenuItem("Direct Bluetooth", "To the companion app", MENU_DIRECT_SYNC, null)
+        );
+        WatchUi.pushView(menu, new SyncDelegate(self), WatchUi.SLIDE_LEFT);
     }
     function noteTitle(n as Note) as Lang.String {
         var date = Gregorian.info(new Time.Moment(n.created), Time.FORMAT_SHORT);

@@ -22,6 +22,10 @@ module Settings {
     const SERVER_URL = "serverUrl";
     const SERVER_TOKEN = "serverToken";
     const RETENTION_DAYS = "retentionDays";
+    const RECORD_BUTTON = "recordButton";
+    const RECORD_BUTTON_TOP_RIGHT = 0;
+    const RECORD_BUTTON_BOTTOM_LEFT = 1;
+    const RECORD_BUTTON_AUTO = 2;
 
     function readToggle(key as ToggleSetting) as Lang.Boolean {
         var value = Application.Properties.getValue(key);
@@ -67,6 +71,21 @@ module Settings {
 
     function setRetentionDays(days as Lang.Number) as Void {
         Application.Properties.setValue(RETENTION_DAYS, days);
+    }
+
+    function recordButton() as Lang.Number {
+        var value = Application.Properties.getValue(RECORD_BUTTON);
+        if (
+            value instanceof Lang.Number &&
+            (value == RECORD_BUTTON_BOTTOM_LEFT || value == RECORD_BUTTON_AUTO)
+        ) {
+            return value;
+        }
+        return RECORD_BUTTON_TOP_RIGHT;
+    }
+
+    function setRecordButton(position as Lang.Number) as Void {
+        Application.Properties.setValue(RECORD_BUTTON, position);
     }
 
     function serverUrl(slot as Lang.Number) as Lang.String? {

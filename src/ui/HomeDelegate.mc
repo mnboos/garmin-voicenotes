@@ -8,16 +8,35 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
         BehaviorDelegate.initialize();
         app = owner;
     }
+    function onKey(event as WatchUi.KeyEvent) as Lang.Boolean {
+        if (event.getType() != WatchUi.PRESS_TYPE_ACTION || !RecordButton.bottomLeft()) {
+            return false;
+        }
+        // With the record button on the lower left, START and DOWN swap roles.
+        var key = event.getKey();
+        if (key == WatchUi.KEY_DOWN) {
+            recordAction();
+            return true;
+        }
+        if (key == WatchUi.KEY_ENTER) {
+            app.showNotes();
+            return true;
+        }
+        return false;
+    }
     function onSelect() as Lang.Boolean {
+        recordAction();
+        return true;
+    }
+    function recordAction() as Void {
         if (app has :saveDemoNote) {
             app.saveDemoNote();
         } else {
             app.toggle();
         }
-        return true;
     }
     function onMenu() as Lang.Boolean {
-        app.showNotes();
+        app.showSettings();
         return true;
     }
     function onNextPage() as Lang.Boolean {

@@ -30,4 +30,8 @@
     <string id="RetentionKeep">Keep on watch</string>
     <string id="RetentionDelete">Delete</string>
     <string id="Retention30d">Delete after 30 days</string>
+    <string id="RecordButtonLabel">Start/stop recording button</string>
+    <string id="RecordButtonTopRight">Top right (START)</string>
+    <string id="RecordButtonBottomLeft">Bottom left (DOWN), if the watch has one</string>
+    <string id="RecordButtonAuto">Auto: bottom left during a cycling activity, otherwise top right</string>
 </strings>
