@@ -5,7 +5,7 @@ aliases:
   - /android-beta.html
 ---
 
-Voicenotes Companion copies recordings from a paired fēnix 8 to a phone running Android 11 or later.
+Voicenotes Companion copies recordings from your paired Garmin watch to a phone running Android 11 or later.
 
 ## Set up Companion
 
@@ -17,6 +17,10 @@ Voicenotes Companion copies recordings from a paired fēnix 8 to a phone running
 
 The first sync pairs Voicenotes on your phone and watch so your recordings travel with end-to-end encryption. Both sync methods use these pairing steps.
 
+On the watch, both methods are under **Saved notes → Sync**.
+
+![](images/watch/sync.png){width=216px fig-alt="Watch Sync menu showing Sync now for Garmin Connect and Direct Bluetooth for the companion app."}
+
 1. Start a sync on both devices using one of the methods below.
 2. Both devices show a six-digit code. Tap **Codes match** on the phone only if the codes are the same.
 3. Confirm the code on the watch.
@@ -26,7 +30,7 @@ The watch sends recordings only to the phone it is paired with. Pairing another 
 ## Sync through Garmin Connect {#sync-a-recording}
 
 1. Open Voicenotes on your watch and phone.
-2. Select your fēnix 8 in the phone’s inbox if Garmin Connect lists several watches.
+2. Select your watch in the phone’s inbox if Garmin Connect lists several watches.
 3. Tap **Sync now** on your phone or choose **Saved notes → Sync → Sync now** on the watch.
 
 **On phone** confirms that the phone saved a copy. You can play or share the recording from the inbox.

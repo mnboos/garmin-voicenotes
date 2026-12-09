@@ -3,7 +3,7 @@ title: Server upload
 toc: false
 ---
 
-Send your recordings to a server you run. Voicenotes keeps a copy on your watch.
+Send your recordings to a server you run. Voicenotes keeps a copy on your watch by default. You can change this under [**Settings → Sync → After sync**](index.qmd#listen-to-or-delete-a-note).
 
 ## Set up the receiver
 

@@ -1,6 +1,6 @@
 # Voicenotes
 
-Record and play voice notes on a Garmin watch. Keep them on the watch, upload them to your own server, or sync them to Android from a fēnix 8.
+Record and play voice notes on a compatible Garmin watch. Keep them on the watch, upload them to your own server, or sync them to Android.
 
 - [User guide](docs/index.qmd) for installing Voicenotes, recording on your watch, and exporting notes.
 - [Developer docs](docs/developer/index.qmd) for building the apps and running tests.

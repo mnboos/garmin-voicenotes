@@ -6,7 +6,7 @@
 
 **Watch menu**
 
-- Choose which button records in **Settings** > **Record button**: **Top right** (START), **Bottom left** (DOWN), or **Auto**, which uses DOWN while a cycling activity runs and START otherwise
+- Choose which button records in **Settings** > **Recording** > **Record button**: **Top right** (START), **Bottom left** (DOWN), or **Auto**, which uses DOWN while a cycling activity runs and START otherwise
 
 - Hold UP (MENU) on the main screen to open **Settings**. Touch watches without a MENU button still list **Settings** at the end of **Saved notes**. Settings are grouped into **Recording**, **Alerts** and **Sync**
 - **Saved notes** shows one **Sync** entry for **Sync now** and **Direct Bluetooth**

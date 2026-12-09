@@ -11,30 +11,79 @@ Record a voice note on your Garmin watch and listen to it right on your wrist. Y
 
 1. Open **Voicenotes** on your watch.
 2. Press **START** or tap the microphone to record.
-3. Press **START** or **BACK**, or tap the stop icon, to save.
+3. Press **START** or **BACK**, or tap the red stop icon, to stop. Voicenotes saves the note automatically by default.
 
-Recordings stop after one minute by default. To open **Settings**, hold **UP** (**MENU**) on the main screen. On touch watches without a MENU button, choose **Settings** at the end of **Saved notes**. Under **Settings → Recording**, you can change **Max length** and turn on **Auto-record** or **Noise filter**. Under **Settings → Alerts**, you can choose vibration and sound at the start and end of a recording. **Noise filter** is off by default. Watches without noise reduction ignore it.
+:::: {.columns}
 
-New recordings use mono audio.
+::: {.column width="50%"}
+![](images/watch/home.png){width=216px fig-alt="Voicenotes home screen with a microphone button, two saved notes, and a list icon."}
+:::
+
+::: {.column width="50%"}
+![](images/watch/recording.png){width=216px fig-alt="Voicenotes recording screen with a red stop button and elapsed time out of the 60-second limit."}
+:::
+
+::::
+
+Screenshots show Voicenotes in the watch simulator with sample notes.
+
+## Change recording settings
+
+Hold **UP** (**MENU**) on the main screen to open **Settings**. On touch watches without a MENU button, choose **Settings** at the end of **Saved notes**.
+
+Open **Recording** to change these options:
+
+- **Max length** sets when recording stops. The default is one minute.
+- **Auto-record** starts recording when you open the app.
+- **Auto-save** saves notes when you stop. Turn it off to choose after each recording. Press the record button or tap **Save** to keep the note. Press **BACK** or tap **Delete** to discard it.
+- **Warn before end** vibrates 10 seconds before the time limit.
+- **Noise filter** reduces background noise on watches that support it. It is off by default.
+
+Open **Alerts** to set vibration and sound for the start and end of a recording. Recording starts as soon as you press the record button. Voicenotes trims the alert from the saved audio.
+
+### Record with the lower left button {#record-button}
+
+On watches with five buttons, you can record with **DOWN** instead of **START**. This helps on a bike, where the lower left button can be easier to reach.
+
+1. Hold **UP** (**MENU**) on the main screen.
+2. Choose **Recording → Record button**.
+3. Select the item until it shows the position you want:
+   - **Top right** uses **START**. This is the default.
+   - **Bottom left** uses **DOWN**.
+   - **Auto (bottom left on bike)** uses **DOWN** during a cycling or e-bike activity, including while paused. At other times it uses **START**.
+
+When **DOWN** records, **START** and **DOWN** swap roles on the main screen: press **DOWN** to start and stop a recording, and **START** to open **Saved notes**. You can also set this under **Start/stop recording button** in the app settings in Garmin Connect. On watches without a lower left button, the watch menu hides this setting and **START** always records.
 
 ## Play or delete {#listen-to-or-delete-a-note}
 
-1. From the main screen, tap the list icon at the bottom or press **DOWN** to open **Saved notes**.
+1. From the main screen, tap the list icon at the bottom or press **DOWN** to open **Saved notes**. If **DOWN** records, press **START** instead.
 2. Select a recording.
 3. Tap the screen or press **START** to play.
 
-To remove a recording, open it, swipe left or choose **MENU → Delete**, then select **Delete permanently**.
+:::: {.columns}
+
+::: {.column width="50%"}
+![](images/watch/saved-notes.png){width=216px fig-alt="Saved notes list showing Sync and sample notes with their duration and storage status."}
+:::
+
+::: {.column width="50%"}
+![](images/watch/playback.png){width=216px fig-alt="A saved note with its date, duration, and a play button in the middle of the screen."}
+:::
+
+::::
+
+To remove a recording, open it and swipe left. With buttons, press **DOWN** or hold **UP** (**MENU**) to open the note menu, then choose **Delete**. Select **Delete permanently** to confirm.
 
 To clean up synced recordings automatically, open **Settings → Sync → After sync** and choose:
 
 - **Delete** to remove a recording as soon as it is synced.
-- **Delete after 30 days** to keep synced recordings for 30 days, like a wastebin, then remove them.
+- **Delete after 30 days** to keep synced recordings for 30 days, then remove them.
 
 A recording counts as synced once your phone or a receiver has it and no receiver is still waiting for it. You can also choose this in the app settings in Garmin Connect.
 
 ## Export {#copy-a-note-off-your-watch}
 
-- [Sync to an Android phone](android-sync.qmd) from a fēnix 8.
+- [Sync to an Android phone](android-sync.qmd).
 - [Upload to your own server](upload.qmd) using HTTPS.
 
-Both options keep the original on your watch.
+Voicenotes keeps the original on your watch by default. To change this, use **Settings → Sync → After sync**.
