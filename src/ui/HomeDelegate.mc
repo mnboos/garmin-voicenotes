@@ -8,9 +8,6 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
         BehaviorDelegate.initialize();
         app = owner;
     }
-    // With the record button on the lower left, START and DOWN swap roles.
-    // The swap lives in the behaviors because START reaches onSelect on the
-    // watch even when onKey is overridden.
     function onSelect() as Lang.Boolean {
         if (RecordButton.bottomLeft()) {
             app.showNotes();
@@ -27,7 +24,6 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
         }
         return true;
     }
-    // A swipe up also arrives as onNextPage, so keep it opening the notes.
     function onSwipe(event as WatchUi.SwipeEvent) as Lang.Boolean {
         if (event.getDirection() == WatchUi.SWIPE_UP && RecordButton.bottomLeft()) {
             app.showNotes();
