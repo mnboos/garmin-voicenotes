@@ -1,4 +1,10 @@
-# Unreleased
+# 26.12.1
+
+**Recording**
+
+- Align the functionality of the recording button with the icon-position.
+
+# 26.12.0
 
 **Recording**
 
