@@ -8,25 +8,32 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
         BehaviorDelegate.initialize();
         app = owner;
     }
-    function onKey(event as WatchUi.KeyEvent) as Lang.Boolean {
-        if (event.getType() != WatchUi.PRESS_TYPE_ACTION || !RecordButton.bottomLeft()) {
-            return false;
-        }
-        // With the record button on the lower left, START and DOWN swap roles.
-        var key = event.getKey();
-        if (key == WatchUi.KEY_DOWN) {
+    // With the record button on the lower left, START and DOWN swap roles.
+    // The swap lives in the behaviors because START reaches onSelect on the
+    // watch even when onKey is overridden.
+    function onSelect() as Lang.Boolean {
+        if (RecordButton.bottomLeft()) {
+            app.showNotes();
+        } else {
             recordAction();
-            return true;
         }
-        if (key == WatchUi.KEY_ENTER) {
+        return true;
+    }
+    function onNextPage() as Lang.Boolean {
+        if (RecordButton.bottomLeft()) {
+            recordAction();
+        } else {
+            app.showNotes();
+        }
+        return true;
+    }
+    // A swipe up also arrives as onNextPage, so keep it opening the notes.
+    function onSwipe(event as WatchUi.SwipeEvent) as Lang.Boolean {
+        if (event.getDirection() == WatchUi.SWIPE_UP && RecordButton.bottomLeft()) {
             app.showNotes();
             return true;
         }
         return false;
-    }
-    function onSelect() as Lang.Boolean {
-        recordAction();
-        return true;
     }
     function recordAction() as Void {
         if (app has :saveDemoNote) {
@@ -37,10 +44,6 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
     }
     function onMenu() as Lang.Boolean {
         app.showSettings();
-        return true;
-    }
-    function onNextPage() as Lang.Boolean {
-        app.showNotes();
         return true;
     }
     function onTap(event as WatchUi.ClickEvent) as Lang.Boolean {
