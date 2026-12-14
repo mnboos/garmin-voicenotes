@@ -4,6 +4,8 @@ import Toybox.WatchUi;
 
 class HomeDelegate extends WatchUi.BehaviorDelegate {
     var app as VoicenotesApp;
+    var heldRecordKey as WatchUi.Key? = null;
+    var handledRecordKey as WatchUi.Key? = null;
     function initialize(owner as VoicenotesApp) {
         BehaviorDelegate.initialize();
         app = owner;
@@ -11,18 +13,56 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
     function onSelect() as Lang.Boolean {
         if (RecordButton.bottomLeft()) {
             app.showNotes();
-        } else {
+            return true;
+        }
+        return false;
+    }
+    function onNextPage() as Lang.Boolean {
+        if (RecordButton.bottomLeft()) {
+            return false;
+        }
+        app.showNotes();
+        return true;
+    }
+    function isRecordKey(key as WatchUi.Key) as Lang.Boolean {
+        return RecordButton.bottomLeft()
+            ? key == WatchUi.KEY_DOWN
+            : key == WatchUi.KEY_ENTER || (WatchUi has :KEY_START && key == WatchUi.KEY_START);
+    }
+    function onKeyPressed(event as WatchUi.KeyEvent) as Lang.Boolean {
+        var key = event.getKey();
+        if (!isRecordKey(key)) {
+            return false;
+        }
+        if (heldRecordKey != key) {
+            heldRecordKey = key;
+            handledRecordKey = key;
             recordAction();
         }
         return true;
     }
-    function onNextPage() as Lang.Boolean {
-        if (RecordButton.bottomLeft()) {
-            recordAction();
-        } else {
-            app.showNotes();
+    function onKeyReleased(event as WatchUi.KeyEvent) as Lang.Boolean {
+        var key = event.getKey();
+        if (heldRecordKey == key) {
+            heldRecordKey = null;
+            return true;
         }
-        return true;
+        return handledRecordKey == key;
+    }
+    function onKey(event as WatchUi.KeyEvent) as Lang.Boolean {
+        var key = event.getKey();
+        if (handledRecordKey == key) {
+            handledRecordKey = null;
+            return true;
+        }
+        if (heldRecordKey == key) {
+            return true;
+        }
+        if (event.getType() == WatchUi.PRESS_TYPE_ACTION && isRecordKey(key)) {
+            recordAction();
+            return true;
+        }
+        return false;
     }
     function onSwipe(event as WatchUi.SwipeEvent) as Lang.Boolean {
         if (event.getDirection() == WatchUi.SWIPE_UP && RecordButton.bottomLeft()) {
@@ -54,7 +94,7 @@ class HomeDelegate extends WatchUi.BehaviorDelegate {
         } else if (point[1] > height * 0.72) {
             app.showNotes();
         } else {
-            app.toggle();
+            recordAction();
         }
         return true;
     }

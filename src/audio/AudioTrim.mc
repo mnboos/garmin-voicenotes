@@ -35,12 +35,48 @@ module AudioTrim {
     const WAV_FORMAT_BYTES = 16;
     const WAV_BYTE_RATE_OFFSET = 8;
     const WAV_BLOCK_ALIGN_OFFSET = 12;
-    const WAV_BITS_PER_SAMPLE_OFFSET = 14;
-    const WAV_UNSIGNED_PCM_SILENCE = 0x80;
+    const MAX_WAV_PREFIX_BYTES = 16384;
     const UINT32_BYTES = 4;
     const MS_PER_SECOND = 1000;
 
     var crcTable as Lang.Array<Lang.Number>? = null;
+
+    function durationMs(note as Note) as Lang.Number? {
+        var first = NoteStorage.readChunk(note.id, 0);
+        if (first == null) {
+            return null;
+        }
+        if (note.format.container == Audio.CONTAINER_WAV) {
+            var info = wavInfo(first);
+            if (info != null && note.bytes >= info.dataOffset) {
+                var bytes = note.bytes - info.dataOffset;
+                return (bytes / info.byteRate) * MS_PER_SECOND +
+                    ((bytes % info.byteRate) * MS_PER_SECOND) / info.byteRate;
+            }
+        } else if (note.format.container == Audio.CONTAINER_OGG) {
+            var head = opusHeadOffset(first);
+            var end = endGranule(note);
+            if (head != null && end != null) {
+                var preSkip = u16(first, head + OPUS_PRE_SKIP_OFFSET);
+                if (end > preSkip) {
+                    return (end - preSkip) / OPUS_GRANULES_PER_MS;
+                }
+            }
+        }
+        return null;
+    }
+
+    function endGranule(note as Note) as Lang.Number? {
+        var tail = new OggTail(note);
+        if (tail.load()) {
+            var page = tail.pageEndingAt(note.bytes);
+            if (page != null) {
+                var granule = granuleAt(tail.data, page - tail.base);
+                return granule >= 0 ? granule : null;
+            }
+        }
+        return null;
+    }
 
     function apply(
         store as Notes,
@@ -78,18 +114,20 @@ module AudioTrim {
             return 0;
         }
         var preSkip = u16(first, head + OPUS_PRE_SKIP_OFFSET);
+        var raised = preSkip + startMs * OPUS_GRANULES_PER_MS;
+        var end = endGranule(note);
+        var target = endAtMs != null ? preSkip + endAtMs * OPUS_GRANULES_PER_MS : null;
+        if (end == null || raised >= end || raised > MAX_PRE_SKIP || (target != null && raised >= target)) {
+            return 0;
+        }
         var result = 0;
-        if (endAtMs != null && trimOpusEnd(store, note, preSkip + endAtMs * OPUS_GRANULES_PER_MS)) {
+        if (target != null && target < end && trimOpusEnd(store, note, target)) {
             result |= TRIMMED_END;
         }
         if (startMs > 0) {
             // End trimming can rewrite the first chunk.
             first = NoteStorage.readChunk(note.id, 0);
             if (first != null && opusHeadOffset(first) == head) {
-                var raised = preSkip + startMs * OPUS_GRANULES_PER_MS;
-                if (raised > MAX_PRE_SKIP) {
-                    raised = MAX_PRE_SKIP;
-                }
                 var preSkipAt = head + OPUS_PRE_SKIP_OFFSET;
                 first[preSkipAt] = raised & 0xff;
                 first[preSkipAt + 1] = (raised >> BITS_PER_BYTE) & 0xff;
@@ -185,27 +223,52 @@ module AudioTrim {
         }
         var oldBytes = note.bytes;
         var oldCount = note.chunks;
+        var firstCapacity = alignDown(first.size() - dataOffset, block);
+        var prefix = first;
+        var prefixCount = 1;
+        var startOffset = dataOffset + startBytes;
+        var endOffset = dataOffset + endBytes;
+        while (prefix.size() < endOffset && prefix.size() - startOffset < (prefixCount - 1) * block) {
+            var next = NoteStorage.readChunk(note.id, prefixCount);
+            if (next == null || prefix.size() + next.size() > MAX_WAV_PREFIX_BYTES) {
+                return 0;
+            }
+            prefix.addAll(next);
+            prefixCount += 1;
+        }
+        var prefixEnd = prefix.size() < endOffset ? prefix.size() : endOffset;
+        var keptPrefixBytes = prefixEnd - startOffset;
+        if (keptPrefixBytes < 0) {
+            return 0;
+        }
+        var extraChunks = keptPrefixBytes / block;
+        if (extraChunks >= prefixCount) {
+            extraChunks = prefixCount - 1;
+        }
         var result = 0;
         if (endBytes < available) {
-            truncate(note, dataOffset + endBytes);
+            if (!truncate(note, endOffset)) {
+                return 0;
+            }
             result |= TRIMMED_END;
         }
-        // Truncation can rewrite the first chunk.
-        first = NoteStorage.readChunk(note.id, 0);
-        if (first == null) {
-            return result;
+        first = prefix.slice(0, dataOffset);
+        var firstEnd = prefixEnd - extraChunks * block;
+        if (extraChunks > 0 && firstEnd > startOffset + firstCapacity) {
+            firstEnd = startOffset + firstCapacity;
         }
+        first.addAll(prefix.slice(startOffset, firstEnd));
         if (startBytes > 0) {
-            var cut = alignDown(first.size() - dataOffset, block);
-            if (cut > startBytes) {
-                cut = startBytes;
+            // Retain the existing indices by distributing whole frames across the affected chunks.
+            for (var index = 1; index <= extraChunks; index++) {
+                var at = firstEnd + (index - 1) * block;
+                var stop = index == extraChunks ? prefixEnd : at + block;
+                NoteStorage.writeChunk(note.id, index, prefix.slice(at, stop));
             }
-            var rest = first.slice(dataOffset + cut, null);
-            first = first.slice(0, dataOffset);
-            first.addAll(rest);
-            note.bytes -= cut;
-            // Silence the rest of the leading audio to keep later chunk indices stable.
-            silenceFrom(note, 1, startBytes - cut, info.silenceByte);
+            if (prefixEnd == endOffset) {
+                note.chunks = extraChunks + 1;
+            }
+            note.bytes -= startBytes;
             result |= TRIMMED_START;
         }
         updateFinalizedSize(
@@ -235,7 +298,6 @@ module AudioTrim {
         }
         var byteRate = 0;
         var block = 0;
-        var bits = 0;
         var at = RIFF_HEADER_BYTES;
         while (at + RIFF_CHUNK_HEADER_BYTES <= data.size()) {
             var body = at + RIFF_CHUNK_HEADER_BYTES;
@@ -243,13 +305,11 @@ module AudioTrim {
             if (hasTag(data, at, "fmt ") && body + WAV_FORMAT_BYTES <= data.size()) {
                 byteRate = u32(data, body + WAV_BYTE_RATE_OFFSET);
                 block = u16(data, body + WAV_BLOCK_ALIGN_OFFSET);
-                bits = u16(data, body + WAV_BITS_PER_SAMPLE_OFFSET);
             } else if (hasTag(data, at, "data")) {
                 if (byteRate <= 0 || block <= 0) {
                     return null;
                 }
-                var silenceByte = bits == BITS_PER_BYTE ? WAV_UNSIGNED_PCM_SILENCE : 0;
-                return new WavInfo(body, byteRate, block, silenceByte);
+                return new WavInfo(body, byteRate, block);
             }
             if (size < 0) {
                 return null;
@@ -259,42 +319,22 @@ module AudioTrim {
         return null;
     }
 
-    function truncate(note as Note, total as Lang.Number) as Void {
+    function truncate(note as Note, total as Lang.Number) as Lang.Boolean {
         var position = note.bytes;
         for (var index = note.chunks - 1; index >= 0; index--) {
             var chunk = NoteStorage.readChunk(note.id, index);
             if (chunk == null) {
-                return;
+                return false;
             }
             position -= chunk.size();
             if (position < total) {
                 NoteStorage.writeChunk(note.id, index, chunk.slice(0, total - position));
                 note.chunks = index + 1;
                 note.bytes = total;
-                return;
+                return true;
             }
         }
-    }
-
-    function silenceFrom(
-        note as Note,
-        index as Lang.Number,
-        count as Lang.Number,
-        value as Lang.Number
-    ) as Void {
-        while (count > 0 && index < note.chunks) {
-            var chunk = NoteStorage.readChunk(note.id, index);
-            if (chunk == null) {
-                return;
-            }
-            var size = chunk.size() < count ? chunk.size() : count;
-            for (var i = 0; i < size; i++) {
-                chunk[i] = value;
-            }
-            NoteStorage.writeChunk(note.id, index, chunk);
-            count -= size;
-            index++;
-        }
+        return false;
     }
 
     function saveAndDeleteTrailingChunks(

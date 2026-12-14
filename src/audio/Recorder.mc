@@ -6,7 +6,9 @@ import Toybox.Timer;
 import Toybox.WatchUi;
 
 class Recorder {
-    const FEEDBACK_SETTLE_MS = 350;
+    const VIBRATION_MS = 200;
+    const VIBRATION_SETTLE_MS = 150;
+    const TONE_MS = 150;
     const START_TONE_HZ = 1800;
     const STOP_TONE_HZ = 1000;
     const MS_PER_SECOND = 1000;
@@ -17,8 +19,9 @@ class Recorder {
     var redrawTimer as Timer.Timer? = null;
     var awaitingDecision as Lang.Boolean = false;
     var closing as Lang.Boolean = false;
-    var lastEndFeedback as Lang.Number? = null;
+    var feedbackEndsAt as Lang.Number? = null;
     var trimStartMs as Lang.Number = 0;
+    var trimEndAtMs as Lang.Number? = null;
     var partial as Lang.Boolean = false;
     var finishing as Lang.Boolean = false;
     var started as Lang.Number = 0;
@@ -45,13 +48,8 @@ class Recorder {
             return;
         }
         trimStartMs = 0;
-        if (feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, START_TONE_HZ)) {
-            trimStartMs = FEEDBACK_SETTLE_MS;
-        } else if (lastEndFeedback != null) {
-            var remaining = FEEDBACK_SETTLE_MS - (System.getTimer() - lastEndFeedback);
-            trimStartMs = remaining > 0 ? remaining : 0;
-        }
-        lastEndFeedback = null;
+        trimEndAtMs = null;
+        feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, START_TONE_HZ);
         note = null;
         partial = false;
         try {
@@ -72,6 +70,10 @@ class Recorder {
             note = store.create(format, ext, state);
             readLimit();
             started = System.getTimer();
+            var cueEnd = feedbackEndsAt;
+            if (cueEnd != null && cueEnd > started) {
+                trimStartMs = cueEnd - started;
+            }
             stoppedMs = null;
             lastData = started;
             active = true;
@@ -126,8 +128,15 @@ class Recorder {
             return;
         }
         finishing = true;
-        var elapsed = System.getTimer() - started;
+        var requested = System.getTimer();
+        var elapsed = requested - started;
         stoppedMs = elapsed;
+        if (!closing) {
+            var cueStart = feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, STOP_TONE_HZ);
+            if (cueStart != null) {
+                trimEndAtMs = cueStart - started;
+            }
+        }
         current.seconds = elapsed / MS_PER_SECOND;
         stopRedraw();
         message = "Stopping...";
@@ -207,10 +216,11 @@ class Recorder {
             return;
         }
         var length = elapsedMs();
+        var finishedWithoutStop = !finishing;
         current.setDurationMs(length);
         stopRedraw();
         if (!partial && current.bytes > 0) {
-            trimFeedback(current, length);
+            trimFeedback(current);
         }
         active = false;
         finishing = false;
@@ -230,18 +240,19 @@ class Recorder {
             current.state = partial || current.bytes == 0 ? NOTE_INTERRUPTED : NOTE_SAVED;
         }
         persistStatus();
-        // The capture callback has finished, so feedback stays out of the recorded audio.
-        if (!closing && feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, STOP_TONE_HZ)) {
-            lastEndFeedback = System.getTimer();
+        if (finishedWithoutStop && !closing) {
+            feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, STOP_TONE_HZ);
         }
         WatchUi.requestUpdate();
     }
-    function trimFeedback(current as Note, length as Lang.Number) as Void {
+    function trimFeedback(current as Note) as Void {
         try {
-            var trimmed = AudioTrim.apply(store, current, trimStartMs, null);
-            if ((trimmed & AudioTrim.TRIMMED_START) != 0) {
-                var duration = length - trimStartMs;
-                current.setDurationMs(duration > 0 ? duration : 0);
+            if (trimStartMs > 0 || trimEndAtMs != null) {
+                AudioTrim.apply(store, current, trimStartMs, trimEndAtMs);
+                var duration = AudioTrim.durationMs(current);
+                if (duration != null) {
+                    current.setDurationMs(duration);
+                }
             }
         } catch (e) {
             Log.warn("Trim recording", e);
@@ -307,11 +318,14 @@ class Recorder {
         vibrationKey as ToggleSetting,
         soundKey as ToggleSetting,
         pitch as Lang.Number
-    ) as Lang.Boolean {
-        var played = false;
+    ) as Lang.Number? {
+        var first = null as Lang.Number?;
         if (Attention has :vibrate && Settings.readToggle(vibrationKey)) {
-            pulse([new Attention.VibeProfile(60, 200)]);
-            played = true;
+            var requested = System.getTimer();
+            if (pulse([new Attention.VibeProfile(60, VIBRATION_MS)])) {
+                first = requested;
+                feedbackEndsAt = requested + VIBRATION_MS + VIBRATION_SETTLE_MS;
+            }
         }
         if (
             Attention has :playTone &&
@@ -319,22 +333,32 @@ class Recorder {
             Settings.readToggle(soundKey)
         ) {
             try {
-                Attention.playTone({ :toneProfile => [new Attention.ToneProfile(pitch, 150)] });
-                played = true;
+                var requested = System.getTimer();
+                Attention.playTone({ :toneProfile => [new Attention.ToneProfile(pitch, TONE_MS)] });
+                var toneEnd = requested + TONE_MS;
+                var previousEnd = feedbackEndsAt;
+                if (previousEnd == null || toneEnd > previousEnd) {
+                    feedbackEndsAt = toneEnd;
+                }
+                if (first == null) {
+                    first = requested;
+                }
             } catch (e) {
                 Log.warn("Play recording tone", e);
             }
         }
-        return played;
+        return first;
     }
-    function pulse(profile as Lang.Array<Attention.VibeProfile>) as Void {
+    function pulse(profile as Lang.Array<Attention.VibeProfile>) as Lang.Boolean {
         if (Attention has :vibrate) {
             try {
                 Attention.vibrate(profile);
+                return true;
             } catch (e) {
                 Log.warn("Vibrate watch", e);
             }
         }
+        return false;
     }
     function persistStatus() as Void {
         try {
