@@ -10,10 +10,22 @@ class Notes {
     const INSTALLATION_KEY = "installation";
     const SECONDS_PER_DAY = 86400;
 
-    var items as Lang.Array<Note>;
-    function initialize() {
+    // Loaded on first use, so the app can draw its first screen before reading the catalogue.
+    var items as Lang.Array<Note> = [] as Lang.Array<Note>;
+    var loaded as Lang.Boolean = false;
+    function initialize() {}
+    // Returns the catalogue, reading it from storage first if needed.
+    function list() as Lang.Array<Note> {
+        ensureLoaded();
+        return items;
+    }
+    function ensureLoaded() as Void {
+        if (loaded) {
+            return;
+        }
         items = NoteStorage.load();
-        restoreCaptureProgress();
+        loaded = true;
+        var changed = restoreCaptureProgress();
         for (var i = items.size() - 1; i >= 0; i--) {
             var item = items[i];
             if (item.isState(NOTE_DELETING)) {
@@ -21,26 +33,30 @@ class Notes {
             } else if (item.isState(NOTE_RECORDING) || item.isState(NOTE_INTERRUPTED)) {
                 // Discard the window that never committed to the catalog.
                 NoteStorage.deleteChunk(item.id, item.chunks);
+                changed = changed || !item.isState(NOTE_INTERRUPTED);
                 item.state = NOTE_INTERRUPTED;
             } else if (item.isState(NOTE_DRAFT)) {
                 // Keep the committed draft available for the user's decision.
                 NoteStorage.deleteChunk(item.id, item.chunks);
             }
         }
-        save();
+        // Rewriting the whole catalogue is slow, so only do it when recovery changed it.
+        if (changed) {
+            save();
+        }
     }
     // One recording can be active. Its progress can be newer than the catalogue after a restart.
-    function restoreCaptureProgress() as Void {
+    function restoreCaptureProgress() as Lang.Boolean {
         var progress = Application.Storage.getValue(CAPTURE_PROGRESS_KEY);
         if (!(progress instanceof Lang.Dictionary)) {
-            return;
+            return false;
         }
         var id = FieldDecode.string(progress["id"]);
         var chunks = FieldDecode.number(progress["chunks"]);
         var bytes = FieldDecode.number(progress["bytes"]);
         var seconds = FieldDecode.number(progress["seconds"]);
         if (id == null || chunks == null || bytes == null || seconds == null || seconds < 0) {
-            return;
+            return false;
         }
         for (var i = 0; i < items.size(); i++) {
             var note = items[i];
@@ -53,12 +69,16 @@ class Notes {
                     note.chunks = chunks;
                     note.bytes = bytes;
                     note.seconds = seconds;
+                    return true;
                 }
-                return;
+                return false;
             }
         }
+        return false;
     }
     function save() as Void {
+        // Never write an unread catalogue over the stored one.
+        ensureLoaded();
         NoteStorage.save(items);
     }
     function create(
@@ -85,6 +105,7 @@ class Notes {
         if (container == null || codec == null || frequency == null || channels == null) {
             throw new Lang.InvalidValueException("Invalid note audio format");
         }
+        ensureLoaded();
         var note = new Note(
             id,
             Time.now().value(),
@@ -144,12 +165,19 @@ class Notes {
     }
     // The phone can delete notes from storage while the app is open.
     function reload() as Void {
+        if (!loaded) {
+            // The first read also recovers interrupted recordings.
+            ensureLoaded();
+            return;
+        }
         items = NoteStorage.load();
     }
     function remove(note as Note) as Void {
+        ensureLoaded();
         NoteRemoval.remove(items, note);
     }
     function removeSynced(now as Lang.Number) as Void {
+        ensureLoaded();
         var days = Settings.retentionDays();
         var changed = false;
         for (var i = items.size() - 1; i >= 0; i--) {

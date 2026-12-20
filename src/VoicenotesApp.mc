@@ -32,7 +32,8 @@ class VoicenotesApp extends Application.AppBase {
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
     var autoStartPending as Lang.Boolean = false;
-    var cleanupTicks as Lang.Number = 0;
+    // Starts near the end of the cycle, so the first cleanup runs about ten seconds after launch.
+    var cleanupTicks as Lang.Number = 50;
     function initialize() {
         AppBase.initialize();
     }
@@ -51,8 +52,9 @@ class VoicenotesApp extends Application.AppBase {
         if (self has :startPhoneSync) {
             startPhoneSync();
         }
+        // Let the home screen draw before the catalogue is read.
         timer = new Timer.Timer();
-        timer.start(method(:tick), 1000, true);
+        timer.start(method(:loadNotes), 50, false);
         if (self has :saveDemoNote) {
             recorder.message = "START saves sample";
         } else {
@@ -136,7 +138,7 @@ class VoicenotesApp extends Application.AppBase {
                 if (PHONE_PAIR_KEY_REPLY.equals(response[PHONE_FIELD_OPERATION])) {
                     showPairingCode();
                 }
-                var status = PhoneStatus.text(response, notes.items);
+                var status = PhoneStatus.text(response, notes.list());
                 if (status != null) {
                     showPhoneStatus(status);
                 }
@@ -272,7 +274,17 @@ class VoicenotesApp extends Application.AppBase {
         }
     }
     (:typecheck(disableBackgroundCheck))
+    function loadNotes() as Void {
+        recorder.restoreDraft();
+        var clock = timer;
+        if (clock != null) {
+            clock.start(method(:tick), 1000, true);
+        }
+        WatchUi.requestUpdate();
+    }
+    (:typecheck(disableBackgroundCheck))
     function tick() as Void {
+        recorder.restoreDraft();
         if (self has :tickSimulatorTest) {
             tickSimulatorTest();
         }
@@ -304,7 +316,7 @@ class VoicenotesApp extends Application.AppBase {
         if (self has :stopSimulatorTest) {
             stopSimulatorTest();
         }
-        if (SyncTargets.hasPending(notes.items)) {
+        if (SyncTargets.hasPending(notes.list())) {
             Background.registerForTemporalEvent(new Time.Duration(300));
         }
     }
@@ -365,6 +377,7 @@ class VoicenotesApp extends Application.AppBase {
             return;
         }
         autoStartPending = false;
+        recorder.restoreDraft();
         if (isIdle()) {
             phoneMessage = "";
             recorder.start();
@@ -511,6 +524,7 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:typecheck(disableBackgroundCheck))
     function toggle() as Void {
+        recorder.restoreDraft();
         if (player != null) {
             stopPlayback();
             return;
@@ -527,6 +541,7 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:typecheck(disableBackgroundCheck))
     function showNotes() as Void {
+        recorder.restoreDraft();
         if (!isIdle()) {
             return;
         }
@@ -539,8 +554,9 @@ class VoicenotesApp extends Application.AppBase {
             menu.addItem(new WatchUi.MenuItem("Save sample WAV", null, MENU_SAVE_SAMPLE, null));
         }
         var hasNotes = false;
-        for (var i = notes.items.size() - 1; i >= 0; i--) {
-            var n = notes.items[i];
+        var items = notes.list();
+        for (var i = items.size() - 1; i >= 0; i--) {
+            var n = items[i];
             if (n.isState(NOTE_DELETING)) {
                 continue;
             }

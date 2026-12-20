@@ -13,7 +13,7 @@ class SimulatorTest {
             if (savedPhase instanceof Lang.Number) { phase = savedPhase; }
             if (savedId instanceof Lang.String) { id = savedId; }
         } else {
-            while (store.items.size() > 0) { store.remove(store.items[0]); }
+            while (store.list().size() > 0) { store.remove(store.list()[0]); }
             Settings.setToggle(SETTING_BACKGROUND_PHONE_SYNC, true);
             Application.Storage.setValue("testRun", TEST_RUN);
             queue(store);
@@ -35,7 +35,7 @@ class SimulatorTest {
         if (phase == 3) { System.exit(); }
 
         // Keep the first two fixtures until both have receipts, then free a slot.
-        if (phase == 2) { store.remove(store.items[0]); }
+        if (phase == 2) { store.remove(store.list()[0]); }
         phase++;
         queue(store);
         if (phase == 3) {

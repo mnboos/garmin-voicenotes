@@ -34,8 +34,9 @@ class NotesDelegate extends WatchUi.Menu2InputDelegate {
             app.showSettings();
             return;
         }
-        for (var i = 0; i < app.notes.items.size(); i++) {
-            var note = app.notes.items[i];
+        var items = app.notes.list();
+        for (var i = 0; i < items.size(); i++) {
+            var note = items[i];
             if (note.id.equals(id)) {
                 WatchUi.pushView(
                     new NoteView(app, note),

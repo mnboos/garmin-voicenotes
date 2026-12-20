@@ -31,10 +31,19 @@ class Recorder {
     var limit as Lang.Number = 0; // 0 = no limit
     var warnAt as Lang.Number = -1; // -1 = none
     var warned as Lang.Boolean = false;
+    var draftChecked as Lang.Boolean = false;
     function initialize(notes as Notes) {
         store = notes;
-        for (var i = 0; i < store.items.size(); i++) {
-            var draft = store.items[i];
+    }
+    // Reopens a draft left by the last session. Reading the catalogue waits for the first frame.
+    function restoreDraft() as Void {
+        if (draftChecked) {
+            return;
+        }
+        var items = store.list();
+        draftChecked = true;
+        for (var i = 0; i < items.size(); i++) {
+            var draft = items[i];
             if (draft.isState(NOTE_DRAFT)) {
                 note = draft;
                 awaitingDecision = true;

@@ -22,6 +22,25 @@ function partialCaptureStatus(logger as Test.Logger) as Lang.Boolean {
 }
 
 (:test)
+function unreadCatalogueIsNotOverwritten(logger as Test.Logger) as Lang.Boolean {
+    var store = new Notes();
+    var note = queuedNote(store);
+    var reopened = new Notes();
+    Test.assert(!reopened.loaded);
+    // Saving before the first read must keep the stored notes.
+    reopened.save();
+    Test.assert(reopened.loaded);
+    var found = false;
+    var items = new Notes().list();
+    for (var i = 0; i < items.size(); i++) {
+        found = found || items[i].id.equals(note.id);
+    }
+    Test.assert(found);
+    store.remove(note);
+    return true;
+}
+
+(:test)
 function interruptedAppendRecovery(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
     var note = store.create(testFormat(), "ogg", NOTE_RECORDING);
@@ -30,7 +49,7 @@ function interruptedAppendRecovery(logger as Test.Logger) as Lang.Boolean {
     // Model a shutdown after the next window reaches storage, before catalog save.
     NoteStorage.writeChunk(note.id, 1, [3]b);
     var reopened = new Notes();
-    var recovered = reopened.items[reopened.items.size()-1];
+    var recovered = reopened.list()[reopened.list().size()-1];
     Test.assertEqual(NOTE_INTERRUPTED, recovered.state);
     Test.assertEqual(2, recovered.bytes);
     Test.assertEqual(2, recovered.seconds);
@@ -44,7 +63,7 @@ function interruptedAppendRecovery(logger as Test.Logger) as Lang.Boolean {
 (:test)
 function interruptedDeletionRecovery(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
-    var count = store.items.size();
+    var count = store.list().size();
     var note = store.create(testFormat(), "wav", NOTE_RECORDING);
     store.append(note, [1]b);
     store.append(note, [2]b);
@@ -52,7 +71,7 @@ function interruptedDeletionRecovery(logger as Test.Logger) as Lang.Boolean {
     store.save();
     NoteStorage.deleteChunk(note.id, 0);
     var reopened = new Notes();
-    Test.assertEqual(count, reopened.items.size());
+    Test.assertEqual(count, reopened.list().size());
     Test.assert(NoteStorage.readChunk(note.id, 0) == null);
     Test.assert(NoteStorage.readChunk(note.id, 1) == null);
     return true;
@@ -146,7 +165,7 @@ function previouslyInterruptedNoteReclaimsUncommittedWindow(logger as Test.Logge
     store.save();
     NoteStorage.writeChunk(note.id, 1, [5]b);
     var reopened = new Notes();
-    var recovered = reopened.items[reopened.items.size()-1];
+    var recovered = reopened.list()[reopened.list().size()-1];
     Test.assert(NoteStorage.readChunk(recovered.id, 1) == null);
     var audio = NoteStorage.readChunk(recovered.id, 0);
     Test.assertEqual(4, audio == null ? -1 : audio.size());
@@ -170,26 +189,26 @@ function syncedNoteFollowsRetentionSetting(logger as Test.Logger) as Lang.Boolea
     store.removeSynced(day);
     Test.assertEqual(day, note.synced);
     store.removeSynced(30 * day);
-    Test.assert(store.items.indexOf(note) >= 0);
+    Test.assert(store.list().indexOf(note) >= 0);
 
     Settings.setRetentionDays(-1);
     store.removeSynced(40 * day);
-    Test.assert(store.items.indexOf(note) >= 0);
+    Test.assert(store.list().indexOf(note) >= 0);
 
     Settings.setRetentionDays(30);
     store.removeSynced(31 * day);
-    Test.assertEqual(-1, store.items.indexOf(note));
+    Test.assertEqual(-1, store.list().indexOf(note));
 
     // The phone has it, but the receiver still waits for automatic upload.
     note = queuedNote(store);
     NoteStorage.savePhoneReceipt(note.id);
     Settings.setRetentionDays(0);
     store.removeSynced(day);
-    Test.assert(store.items.indexOf(note) >= 0);
+    Test.assert(store.list().indexOf(note) >= 0);
 
     SyncTargets.save(note, {0 => [url, SyncTargets.COMPLETE, false, 0]});
     store.removeSynced(day);
-    Test.assertEqual(-1, store.items.indexOf(note));
+    Test.assertEqual(-1, store.list().indexOf(note));
     Settings.setRetentionDays(-1);
     return true;
 }
