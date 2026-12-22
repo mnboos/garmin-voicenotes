@@ -50,8 +50,10 @@ module AudioTrim {
             var info = wavInfo(first);
             if (info != null && note.bytes >= info.dataOffset) {
                 var bytes = note.bytes - info.dataOffset;
-                return (bytes / info.byteRate) * MS_PER_SECOND +
-                    ((bytes % info.byteRate) * MS_PER_SECOND) / info.byteRate;
+                return (
+                    (bytes / info.byteRate) * MS_PER_SECOND +
+                    ((bytes % info.byteRate) * MS_PER_SECOND) / info.byteRate
+                );
             }
         } else if (note.format.container == Audio.CONTAINER_OGG) {
             var head = opusHeadOffset(first);
@@ -117,7 +119,12 @@ module AudioTrim {
         var raised = preSkip + startMs * OPUS_GRANULES_PER_MS;
         var end = endGranule(note);
         var target = endAtMs != null ? preSkip + endAtMs * OPUS_GRANULES_PER_MS : null;
-        if (end == null || raised >= end || raised > MAX_PRE_SKIP || (target != null && raised >= target)) {
+        if (
+            end == null ||
+            raised >= end ||
+            raised > MAX_PRE_SKIP ||
+            (target != null && raised >= target)
+        ) {
             return 0;
         }
         var result = 0;
@@ -228,7 +235,10 @@ module AudioTrim {
         var prefixCount = 1;
         var startOffset = dataOffset + startBytes;
         var endOffset = dataOffset + endBytes;
-        while (prefix.size() < endOffset && prefix.size() - startOffset < (prefixCount - 1) * block) {
+        while (
+            prefix.size() < endOffset &&
+            prefix.size() - startOffset < (prefixCount - 1) * block
+        ) {
             var next = NoteStorage.readChunk(note.id, prefixCount);
             if (next == null || prefix.size() + next.size() > MAX_WAV_PREFIX_BYTES) {
                 return 0;
