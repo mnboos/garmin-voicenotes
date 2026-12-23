@@ -99,7 +99,6 @@ module AudioTrim {
         return 0;
     }
 
-    // RFC 7845 uses OpusHead pre-skip and the final granule position to trim playback.
     function trimOpus(
         store as Notes,
         note as Note,
@@ -132,7 +131,6 @@ module AudioTrim {
             result |= TRIMMED_END;
         }
         if (startMs > 0) {
-            // End trimming can rewrite the first chunk.
             first = NoteStorage.readChunk(note.id, 0);
             if (first != null && opusHeadOffset(first) == head) {
                 var preSkipAt = head + OPUS_PRE_SKIP_OFFSET;
@@ -269,7 +267,6 @@ module AudioTrim {
         }
         first.addAll(prefix.slice(startOffset, firstEnd));
         if (startBytes > 0) {
-            // Retain the existing indices by distributing whole frames across the affected chunks.
             for (var index = 1; index <= extraChunks; index++) {
                 var at = firstEnd + (index - 1) * block;
                 var stop = index == extraChunks ? prefixEnd : at + block;

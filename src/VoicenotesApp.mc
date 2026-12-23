@@ -11,7 +11,6 @@ import Toybox.WatchUi;
 
 (:background)
 class VoicenotesApp extends Application.AppBase {
-    // The view initializes these before foreground callbacks can run.
     (:initialized)
     var notes as Notes;
     (:initialized)
@@ -36,8 +35,6 @@ class VoicenotesApp extends Application.AppBase {
     function initialize() {
         AppBase.initialize();
     }
-    // This class also provides the service delegate. Garmin checks its foreground methods
-    // as background methods unless the scope check is disabled on those methods.
     (:typecheck(disableBackgroundCheck))
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
         Background.deleteTemporalEvent();
@@ -68,7 +65,6 @@ class VoicenotesApp extends Application.AppBase {
         }
         pairing = new PhonePairing();
         Communications.registerForPhoneAppMessages(method(:onPhoneMessage));
-        // Wake the companion before its next poll.
         phoneMessage = "Phone: waiting";
         try {
             Communications.transmit(
@@ -86,7 +82,6 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:companion)
     function phoneLink(ok as Lang.Boolean) as Void {
-        // A late result must not replace newer transfer progress.
         if ("Phone: waiting".equals(phoneMessage)) {
             showPhoneStatus(ok ? "Phone: link OK" : "Phone: link failed");
         }
@@ -94,7 +89,6 @@ class VoicenotesApp extends Application.AppBase {
     (:companion, :typecheck(disableBackgroundCheck))
     function showPhoneStatus(text as Lang.String) as Void {
         if (isIdle()) {
-            // An old upload result would otherwise hide the phone status.
             upload.message = "";
             phoneMessage = text;
             WatchUi.requestUpdate();
@@ -107,7 +101,6 @@ class VoicenotesApp extends Application.AppBase {
             Background.registerForPhoneAppMessageEvent();
         }
     }
-    // Applies a change to the companion sync setting while the app is open.
     (:companion, :typecheck(disableBackgroundCheck))
     function phoneSyncChanged() as Void {
         if (PhoneSync.enabled()) {
@@ -121,7 +114,6 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:companion, :typecheck(disableBackgroundCheck))
     function onPhoneMessage(message as Communications.PhoneAppMessage) as Void {
-        // The phone retries after capture. Reading the catalogue here can drop microphone audio.
         if (recorder.active || directSync != null) {
             return;
         }
@@ -146,8 +138,6 @@ class VoicenotesApp extends Application.AppBase {
             showPhoneStatus("Phone sync failed");
         }
     }
-    // Answers the phone over either link. A deletion waits while a note is open, playing,
-    // uploading or awaiting a decision, because those hold the note in memory.
     (:companion, :typecheck(disableBackgroundCheck))
     function answerPhone(request as PhoneRequest?) as PhoneResponse? {
         if (
@@ -568,7 +558,6 @@ class VoicenotesApp extends Application.AppBase {
         if (!hasNotes) {
             menu.addItem(new WatchUi.MenuItem("No notes yet", null, MENU_EMPTY, null));
         }
-        // Without a MENU button, Saved notes is the only way into Settings.
         if ((System.getDeviceSettings().inputButtons & System.BUTTON_INPUT_MENU) == 0) {
             menu.addItem(new WatchUi.MenuItem("Settings", null, MENU_SETTINGS, null));
         }
@@ -606,7 +595,6 @@ class VoicenotesApp extends Application.AppBase {
         }
         return status;
     }
-    // depth: views to pop, including the confirmation
     (:typecheck(disableBackgroundCheck))
     function confirmDelete(note as Note, list as WatchUi.Menu2, depth as Lang.Number) as Void {
         if (upload.busy || recorder.active) {

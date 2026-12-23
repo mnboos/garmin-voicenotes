@@ -28,8 +28,8 @@ class Recorder {
     var stoppedMs as Lang.Number? = null;
     var lastData as Lang.Number = 0;
     var message as Lang.String = "Ready to record";
-    var limit as Lang.Number = 0; // 0 = no limit
-    var warnAt as Lang.Number = -1; // -1 = none
+    var limit as Lang.Number = 0;
+    var warnAt as Lang.Number = -1;
     var warned as Lang.Boolean = false;
     var draftChecked as Lang.Boolean = false;
     function initialize(notes as Notes) {
@@ -97,7 +97,6 @@ class Recorder {
         }
         WatchUi.requestUpdate();
     }
-    // Noise reduction is opt-in and skipped on watches that do not offer it.
     function captureFilters() as Lang.Array<Audio.Capture.Filter> {
         var noiseReduction = Audio.Capture.FILTER_NREC;
         if (
@@ -289,12 +288,10 @@ class Recorder {
         }
         WatchUi.requestUpdate();
     }
-    // Elapsed recording time in milliseconds, frozen once stopping begins.
     function elapsedMs() as Lang.Number {
         var frozen = stoppedMs;
         return frozen != null ? frozen : System.getTimer() - started;
     }
-    // Redraw faster than the app tick so the elapsed time shows tenths of a second.
     function startRedraw() as Void {
         stopRedraw();
         var timer = new Timer.Timer();

@@ -34,7 +34,6 @@ class SimulatorTest {
         System.println("VN-E2E receipt " + phase + " " + id);
         if (phase == 3) { System.exit(); }
 
-        // Keep the first two fixtures until both have receipts, then free a slot.
         if (phase == 2) { store.remove(store.list()[0]); }
         phase++;
         queue(store);

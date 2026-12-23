@@ -45,7 +45,6 @@ function interruptedAppendRecovery(logger as Test.Logger) as Lang.Boolean {
     var note = store.create(testFormat(), "ogg", NOTE_RECORDING);
     note.seconds = 2;
     store.append(note, [1, 2]b);
-    // Model a shutdown after the next window reaches storage, before catalog save.
     NoteStorage.writeChunk(note.id, 1, [3]b);
     var reopened = new Notes();
     var recovered = reopened.list()[reopened.list().size()-1];
@@ -198,7 +197,6 @@ function syncedNoteFollowsRetentionSetting(logger as Test.Logger) as Lang.Boolea
     store.removeSynced(31 * day);
     Test.assertEqual(-1, store.list().indexOf(note));
 
-    // The phone has it, but the receiver still waits for automatic upload.
     note = queuedNote(store);
     NoteStorage.savePhoneReceipt(note.id);
     Settings.setRetentionDays(0);
@@ -220,7 +218,6 @@ function recordButtonAutoStaysTopRightWithoutRide(logger as Test.Logger) as Lang
     Test.assertEqual(Settings.RECORD_BUTTON_BOTTOM_LEFT, Settings.recordButton());
     Settings.setRecordButton(Settings.RECORD_BUTTON_AUTO);
     Test.assertEqual(Settings.RECORD_BUTTON_AUTO, Settings.recordButton());
-    // No activity runs in the test simulator.
     Test.assert(!RecordButton.bottomLeft());
     Settings.setRecordButton(Settings.RECORD_BUTTON_TOP_RIGHT);
     return true;
@@ -280,7 +277,6 @@ function twoPageOpusNote(store as Notes) as Note {
 
 (:test)
 function oggChecksumMatchesEncoder(logger as Test.Logger) as Lang.Boolean {
-    // First page of an Ogg Opus file written by ffmpeg.
     var page = [0x4f, 0x67, 0x67, 0x53, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0xb9, 0x31, 0x24, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x75, 0x14, 0x30, 0x0d,
         0x01, 0x13, 0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64, 0x01, 0x01, 0x38, 0x01,

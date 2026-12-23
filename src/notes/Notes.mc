@@ -29,12 +29,10 @@ class Notes {
             if (item.isState(NOTE_DELETING)) {
                 finishRemoval(item);
             } else if (item.isState(NOTE_RECORDING) || item.isState(NOTE_INTERRUPTED)) {
-                // Discard the window that never committed to the catalog.
                 NoteStorage.deleteChunk(item.id, item.chunks);
                 changed = changed || !item.isState(NOTE_INTERRUPTED);
                 item.state = NOTE_INTERRUPTED;
             } else if (item.isState(NOTE_DRAFT)) {
-                // Keep the committed draft available for the user's decision.
                 NoteStorage.deleteChunk(item.id, item.chunks);
             }
         }
@@ -42,7 +40,6 @@ class Notes {
             save();
         }
     }
-    // One recording can be active. Its progress can be newer than the catalogue after a restart.
     function restoreCaptureProgress() as Lang.Boolean {
         var progress = Application.Storage.getValue(CAPTURE_PROGRESS_KEY);
         if (!(progress instanceof Lang.Dictionary)) {
@@ -119,7 +116,6 @@ class Notes {
         return note;
     }
     function append(note as Note, data as Lang.ByteArray) as Void {
-        // Commit the audio block before updating its recovery information.
         var index = note.chunks;
         NoteStorage.writeChunk(note.id, index, data);
         note.chunks += 1;
@@ -159,7 +155,6 @@ class Notes {
             :channels => f.channels as Audio.ChannelMode
         };
     }
-    // The phone can delete notes from storage while the app is open.
     function reload() as Void {
         if (!loaded) {
             ensureLoaded();
