@@ -52,7 +52,6 @@ class VoicenotesApp extends Application.AppBase {
         if (self has :startPhoneSync) {
             startPhoneSync();
         }
-        // Let the home screen draw before the catalogue is read.
         timer = new Timer.Timer();
         timer.start(method(:loadNotes), 50, false);
         if (self has :saveDemoNote) {

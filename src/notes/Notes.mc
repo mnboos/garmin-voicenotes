@@ -40,7 +40,6 @@ class Notes {
                 NoteStorage.deleteChunk(item.id, item.chunks);
             }
         }
-        // Rewriting the whole catalogue is slow, so only do it when recovery changed it.
         if (changed) {
             save();
         }
@@ -77,7 +76,6 @@ class Notes {
         return false;
     }
     function save() as Void {
-        // Never write an unread catalogue over the stored one.
         ensureLoaded();
         NoteStorage.save(items);
     }
@@ -166,7 +164,6 @@ class Notes {
     // The phone can delete notes from storage while the app is open.
     function reload() as Void {
         if (!loaded) {
-            // The first read also recovers interrupted recordings.
             ensureLoaded();
             return;
         }

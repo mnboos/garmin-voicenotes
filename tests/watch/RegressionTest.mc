@@ -27,7 +27,6 @@ function unreadCatalogueIsNotOverwritten(logger as Test.Logger) as Lang.Boolean 
     var note = queuedNote(store);
     var reopened = new Notes();
     Test.assert(!reopened.loaded);
-    // Saving before the first read must keep the stored notes.
     reopened.save();
     Test.assert(reopened.loaded);
     var found = false;
