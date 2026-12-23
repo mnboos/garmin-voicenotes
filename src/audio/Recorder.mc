@@ -35,7 +35,6 @@ class Recorder {
     function initialize(notes as Notes) {
         store = notes;
     }
-    // Reopens a draft left by the last session. Reading the catalogue waits for the first frame.
     function restoreDraft() as Void {
         if (draftChecked) {
             return;

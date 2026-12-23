@@ -10,11 +10,9 @@ class Notes {
     const INSTALLATION_KEY = "installation";
     const SECONDS_PER_DAY = 86400;
 
-    // Loaded on first use, so the app can draw its first screen before reading the catalogue.
     var items as Lang.Array<Note> = [] as Lang.Array<Note>;
     var loaded as Lang.Boolean = false;
     function initialize() {}
-    // Returns the catalogue, reading it from storage first if needed.
     function list() as Lang.Array<Note> {
         ensureLoaded();
         return items;

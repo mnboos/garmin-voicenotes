@@ -32,7 +32,6 @@ class VoicenotesApp extends Application.AppBase {
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
     var autoStartPending as Lang.Boolean = false;
-    // Starts near the end of the cycle, so the first cleanup runs about ten seconds after launch.
     var cleanupTicks as Lang.Number = 50;
     function initialize() {
         AppBase.initialize();
