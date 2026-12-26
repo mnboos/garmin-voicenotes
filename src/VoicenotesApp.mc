@@ -197,6 +197,9 @@ class VoicenotesApp extends Application.AppBase {
         if (code == null) {
             return;
         }
+        if (self has :acceptSimulatorPairing && acceptSimulatorPairing(code, current.attempt)) {
+            return;
+        }
         WatchUi.pushView(
             new WatchUi.Confirmation(
                 "Pair with phone?\nCode " + code.substring(0, 3) + " " + code.substring(3, 6)
@@ -204,6 +207,15 @@ class VoicenotesApp extends Application.AppBase {
             new PairingDelegate(self, current.attempt),
             WatchUi.SLIDE_UP
         );
+    }
+    (:companion, :simulatorTest, :typecheck(disableBackgroundCheck))
+    function acceptSimulatorPairing(code as Lang.String, attempt as Lang.Number) as Lang.Boolean {
+        if (!HEADLESS_TEST) {
+            return false;
+        }
+        System.println("VN-E2E pairing " + code);
+        pairingAnswered(true, attempt);
+        return true;
     }
     (:companion)
     function pairingAnswered(accepted as Lang.Boolean, attempt as Lang.Number) as Void {
