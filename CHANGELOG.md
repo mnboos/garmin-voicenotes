@@ -2,8 +2,8 @@
 
 **Playback**
 
-- Skip 5 seconds while a note plays: press UP to go forward or DOWN to go back. Watches without these buttons show **-5s** and **+5s** on the screen
-- See the current position and length while a note plays
+- Allow skipping forwards/backwards during playback
+- App starts instantly because loading of recordings is deferred
 
 # 26.12.1
 
