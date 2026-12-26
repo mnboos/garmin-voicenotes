@@ -72,7 +72,30 @@ When **DOWN** records, **START** and **DOWN** swap roles on the main screen: pre
 
 ::::
 
-To remove a recording, open it and swipe left. With buttons, press **DOWN** or hold **UP** (**MENU**) to open the note menu, then choose **Delete**. Select **Delete permanently** to confirm.
+### Skip back or forward {#seek}
+
+While a note plays, you can jump in 5-second steps:
+
+- **Watches with five buttons:** press **UP** to skip forward or **DOWN** to go back. You can also tap the **+5s** and **-5s** labels next to the buttons.
+- **Watches without UP and DOWN:** tap **-5s** or **+5s** beside the stop icon.
+
+Press several times to jump further. Skipping past the end stops playback.
+
+:::: {.columns}
+
+::: {.column width="50%"}
+![](images/watch/playback-seek.png){width=216px fig-alt="A note playing at 8 of 20 seconds on a five-button watch, with +5s next to the UP button and -5s next to the DOWN button."}
+:::
+
+::: {.column width="50%"}
+![](images/watch/playback-seek-touch.png){width=216px fig-alt="A note playing at 8 of 20 seconds on a touch watch, with -5s to the left of the stop icon and +5s to the right."}
+:::
+
+::::
+
+### Delete {#delete-a-note}
+
+To remove a recording, open it and swipe left. With buttons, hold **UP** (**MENU**) to open the note menu, then choose **Delete**. When the note isn't playing, **DOWN** opens the menu too. Select **Delete permanently** to confirm.
 
 To clean up synced recordings automatically, open **Settings → Sync → After sync** and choose:
 

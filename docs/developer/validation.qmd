@@ -14,6 +14,7 @@ aliases:
 ## Before release
 
 - On a watch, record, stop, play, and delete using buttons and touch. Check saved notes after restart, partial notes after interruption or full storage, and speaker and headphone playback.
+- While a note plays, skip in both directions with UP and DOWN, or with the on-screen labels on touch models. Include quick repeated presses, both ends of the note, and a recording of several minutes. Check that the audio matches the displayed time, and that holding UP opens the menu without skipping.
 - Test automatic upload after reconnecting with the app open and closed. Interrupt an upload, retry, and compare the receiver checksum.
 - Disable automatic upload and verify manual upload still works.
 - For phone sync, complete the [Android beta hardware checks](android-development.qmd#physical-device-acceptance).

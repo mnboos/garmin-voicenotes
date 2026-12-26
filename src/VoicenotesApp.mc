@@ -330,10 +330,8 @@ class VoicenotesApp extends Application.AppBase {
         }
         phoneMessage = "";
         try {
-            Audio.Output.stop();
-            player = new NoteAudio(notes, note, self);
             Audio.Output.registerStateChangeHandler(method(:playbackState));
-            Audio.Output.play(player, null);
+            playFrom(note, AudioSeek.beginning(), AudioSeek.durationMs(note));
             recorder.message = "Playing note";
         } catch (e) {
             Log.warn("Play recording", e);
@@ -342,7 +340,53 @@ class VoicenotesApp extends Application.AppBase {
         }
     }
     (:typecheck(disableBackgroundCheck))
+    function playFrom(note as Note, start as PlaybackStart, durationMs as Lang.Number) as Void {
+        // Playing over a running Opus stream can hang while its decoder waits for data.
+        Audio.Output.stop();
+        var source = new NoteAudio(notes, note, self, start, durationMs);
+        player = source;
+        Audio.Output.play(source, null);
+    }
+    (:typecheck(disableBackgroundCheck))
+    function seekBy(deltaMs as Lang.Number) as Void {
+        var current = player;
+        if (current == null) {
+            return;
+        }
+        var target = AudioSeek.targetMs(current.positionMs(), deltaMs, current.durationMs);
+        if (target >= current.durationMs) {
+            stopPlayback();
+            recorder.message = "Playback finished";
+            return;
+        }
+        try {
+            var start = AudioSeek.locate(current.note, target, current.chunk);
+            if (start == null) {
+                Log.warn("Seek recording", "position not found");
+                recorder.message = "Cannot skip in this note";
+                return;
+            }
+            playFrom(current.note, start, current.durationMs);
+        } catch (e) {
+            Log.warn("Seek recording", e);
+            stopPlayback();
+            recorder.message = "Playback unavailable";
+        }
+    }
+    (:typecheck(disableBackgroundCheck))
     function playbackState(state as Audio.Output.PlaybackState) as Void {
+        var current = player;
+        if (state == Audio.Output.PLAYBACK_PLAYING && current != null) {
+            current.started = true;
+        }
+        // Seeking replaces the stream. The old stream reports its stop after the new one began.
+        if (
+            state == Audio.Output.PLAYBACK_STOPPED &&
+            current != null &&
+            (!current.started || Audio.Output.getState() == Audio.Output.PLAYBACK_PLAYING)
+        ) {
+            return;
+        }
         if (state == Audio.Output.PLAYBACK_STOPPED || state == Audio.Output.PLAYBACK_ERROR) {
             player = null;
             recorder.message =
