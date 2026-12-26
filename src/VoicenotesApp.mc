@@ -11,7 +11,6 @@ import Toybox.WatchUi;
 
 (:background)
 class VoicenotesApp extends Application.AppBase {
-    // The view initializes these before foreground callbacks can run.
     (:initialized)
     var notes as Notes;
     (:initialized)
@@ -32,12 +31,10 @@ class VoicenotesApp extends Application.AppBase {
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
     var autoStartPending as Lang.Boolean = false;
-    var cleanupTicks as Lang.Number = 0;
+    var cleanupTicks as Lang.Number = 50;
     function initialize() {
         AppBase.initialize();
     }
-    // This class also provides the service delegate. Garmin checks its foreground methods
-    // as background methods unless the scope check is disabled on those methods.
     (:typecheck(disableBackgroundCheck))
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
         Background.deleteTemporalEvent();
@@ -52,7 +49,7 @@ class VoicenotesApp extends Application.AppBase {
             startPhoneSync();
         }
         timer = new Timer.Timer();
-        timer.start(method(:tick), 1000, true);
+        timer.start(method(:loadNotes), 50, false);
         if (self has :saveDemoNote) {
             recorder.message = "START saves sample";
         } else {
@@ -68,7 +65,6 @@ class VoicenotesApp extends Application.AppBase {
         }
         pairing = new PhonePairing();
         Communications.registerForPhoneAppMessages(method(:onPhoneMessage));
-        // Wake the companion before its next poll.
         phoneMessage = "Phone: waiting";
         try {
             Communications.transmit(
@@ -86,7 +82,6 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:companion)
     function phoneLink(ok as Lang.Boolean) as Void {
-        // A late result must not replace newer transfer progress.
         if ("Phone: waiting".equals(phoneMessage)) {
             showPhoneStatus(ok ? "Phone: link OK" : "Phone: link failed");
         }
@@ -94,7 +89,6 @@ class VoicenotesApp extends Application.AppBase {
     (:companion, :typecheck(disableBackgroundCheck))
     function showPhoneStatus(text as Lang.String) as Void {
         if (isIdle()) {
-            // An old upload result would otherwise hide the phone status.
             upload.message = "";
             phoneMessage = text;
             WatchUi.requestUpdate();
@@ -107,7 +101,6 @@ class VoicenotesApp extends Application.AppBase {
             Background.registerForPhoneAppMessageEvent();
         }
     }
-    // Applies a change to the companion sync setting while the app is open.
     (:companion, :typecheck(disableBackgroundCheck))
     function phoneSyncChanged() as Void {
         if (PhoneSync.enabled()) {
@@ -121,7 +114,6 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:companion, :typecheck(disableBackgroundCheck))
     function onPhoneMessage(message as Communications.PhoneAppMessage) as Void {
-        // The phone retries after capture. Reading the catalogue here can drop microphone audio.
         if (recorder.active || directSync != null) {
             return;
         }
@@ -136,7 +128,7 @@ class VoicenotesApp extends Application.AppBase {
                 if (PHONE_PAIR_KEY_REPLY.equals(response[PHONE_FIELD_OPERATION])) {
                     showPairingCode();
                 }
-                var status = PhoneStatus.text(response, notes.items);
+                var status = PhoneStatus.text(response, notes.list());
                 if (status != null) {
                     showPhoneStatus(status);
                 }
@@ -146,8 +138,6 @@ class VoicenotesApp extends Application.AppBase {
             showPhoneStatus("Phone sync failed");
         }
     }
-    // Answers the phone over either link. A deletion waits while a note is open, playing,
-    // uploading or awaiting a decision, because those hold the note in memory.
     (:companion, :typecheck(disableBackgroundCheck))
     function answerPhone(request as PhoneRequest?) as PhoneResponse? {
         if (
@@ -272,7 +262,17 @@ class VoicenotesApp extends Application.AppBase {
         }
     }
     (:typecheck(disableBackgroundCheck))
+    function loadNotes() as Void {
+        recorder.restoreDraft();
+        var clock = timer;
+        if (clock != null) {
+            clock.start(method(:tick), 1000, true);
+        }
+        WatchUi.requestUpdate();
+    }
+    (:typecheck(disableBackgroundCheck))
     function tick() as Void {
+        recorder.restoreDraft();
         if (self has :tickSimulatorTest) {
             tickSimulatorTest();
         }
@@ -304,7 +304,7 @@ class VoicenotesApp extends Application.AppBase {
         if (self has :stopSimulatorTest) {
             stopSimulatorTest();
         }
-        if (SyncTargets.hasPending(notes.items)) {
+        if (SyncTargets.hasPending(notes.list())) {
             Background.registerForTemporalEvent(new Time.Duration(300));
         }
     }
@@ -365,6 +365,7 @@ class VoicenotesApp extends Application.AppBase {
             return;
         }
         autoStartPending = false;
+        recorder.restoreDraft();
         if (isIdle()) {
             phoneMessage = "";
             recorder.start();
@@ -511,6 +512,7 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:typecheck(disableBackgroundCheck))
     function toggle() as Void {
+        recorder.restoreDraft();
         if (player != null) {
             stopPlayback();
             return;
@@ -527,6 +529,7 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:typecheck(disableBackgroundCheck))
     function showNotes() as Void {
+        recorder.restoreDraft();
         if (!isIdle()) {
             return;
         }
@@ -539,8 +542,9 @@ class VoicenotesApp extends Application.AppBase {
             menu.addItem(new WatchUi.MenuItem("Save sample WAV", null, MENU_SAVE_SAMPLE, null));
         }
         var hasNotes = false;
-        for (var i = notes.items.size() - 1; i >= 0; i--) {
-            var n = notes.items[i];
+        var items = notes.list();
+        for (var i = items.size() - 1; i >= 0; i--) {
+            var n = items[i];
             if (n.isState(NOTE_DELETING)) {
                 continue;
             }
@@ -554,7 +558,6 @@ class VoicenotesApp extends Application.AppBase {
         if (!hasNotes) {
             menu.addItem(new WatchUi.MenuItem("No notes yet", null, MENU_EMPTY, null));
         }
-        // Without a MENU button, Saved notes is the only way into Settings.
         if ((System.getDeviceSettings().inputButtons & System.BUTTON_INPUT_MENU) == 0) {
             menu.addItem(new WatchUi.MenuItem("Settings", null, MENU_SETTINGS, null));
         }
@@ -592,7 +595,6 @@ class VoicenotesApp extends Application.AppBase {
         }
         return status;
     }
-    // depth: views to pop, including the confirmation
     (:typecheck(disableBackgroundCheck))
     function confirmDelete(note as Note, list as WatchUi.Menu2, depth as Lang.Number) as Void {
         if (upload.busy || recorder.active) {

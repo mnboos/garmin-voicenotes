@@ -232,7 +232,7 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
             if (PHONE_PAIR_KEY_REPLY.equals(reply[PHONE_FIELD_OPERATION])) {
                 app.showPairingCode();
             }
-            var text = PhoneStatus.text(reply, app.notes.items);
+            var text = PhoneStatus.text(reply, app.notes.list());
             if (text != null) {
                 app.showPhoneStatus(text);
             }

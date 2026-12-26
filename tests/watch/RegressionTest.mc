@@ -22,15 +22,32 @@ function partialCaptureStatus(logger as Test.Logger) as Lang.Boolean {
 }
 
 (:test)
+function unreadCatalogueIsNotOverwritten(logger as Test.Logger) as Lang.Boolean {
+    var store = new Notes();
+    var note = queuedNote(store);
+    var reopened = new Notes();
+    Test.assert(!reopened.loaded);
+    reopened.save();
+    Test.assert(reopened.loaded);
+    var found = false;
+    var items = new Notes().list();
+    for (var i = 0; i < items.size(); i++) {
+        found = found || items[i].id.equals(note.id);
+    }
+    Test.assert(found);
+    store.remove(note);
+    return true;
+}
+
+(:test)
 function interruptedAppendRecovery(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
     var note = store.create(testFormat(), "ogg", NOTE_RECORDING);
     note.seconds = 2;
     store.append(note, [1, 2]b);
-    // Model a shutdown after the next window reaches storage, before catalog save.
     NoteStorage.writeChunk(note.id, 1, [3]b);
     var reopened = new Notes();
-    var recovered = reopened.items[reopened.items.size()-1];
+    var recovered = reopened.list()[reopened.list().size()-1];
     Test.assertEqual(NOTE_INTERRUPTED, recovered.state);
     Test.assertEqual(2, recovered.bytes);
     Test.assertEqual(2, recovered.seconds);
@@ -44,7 +61,7 @@ function interruptedAppendRecovery(logger as Test.Logger) as Lang.Boolean {
 (:test)
 function interruptedDeletionRecovery(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
-    var count = store.items.size();
+    var count = store.list().size();
     var note = store.create(testFormat(), "wav", NOTE_RECORDING);
     store.append(note, [1]b);
     store.append(note, [2]b);
@@ -52,7 +69,7 @@ function interruptedDeletionRecovery(logger as Test.Logger) as Lang.Boolean {
     store.save();
     NoteStorage.deleteChunk(note.id, 0);
     var reopened = new Notes();
-    Test.assertEqual(count, reopened.items.size());
+    Test.assertEqual(count, reopened.list().size());
     Test.assert(NoteStorage.readChunk(note.id, 0) == null);
     Test.assert(NoteStorage.readChunk(note.id, 1) == null);
     return true;
@@ -146,7 +163,7 @@ function previouslyInterruptedNoteReclaimsUncommittedWindow(logger as Test.Logge
     store.save();
     NoteStorage.writeChunk(note.id, 1, [5]b);
     var reopened = new Notes();
-    var recovered = reopened.items[reopened.items.size()-1];
+    var recovered = reopened.list()[reopened.list().size()-1];
     Test.assert(NoteStorage.readChunk(recovered.id, 1) == null);
     var audio = NoteStorage.readChunk(recovered.id, 0);
     Test.assertEqual(4, audio == null ? -1 : audio.size());
@@ -170,26 +187,25 @@ function syncedNoteFollowsRetentionSetting(logger as Test.Logger) as Lang.Boolea
     store.removeSynced(day);
     Test.assertEqual(day, note.synced);
     store.removeSynced(30 * day);
-    Test.assert(store.items.indexOf(note) >= 0);
+    Test.assert(store.list().indexOf(note) >= 0);
 
     Settings.setRetentionDays(-1);
     store.removeSynced(40 * day);
-    Test.assert(store.items.indexOf(note) >= 0);
+    Test.assert(store.list().indexOf(note) >= 0);
 
     Settings.setRetentionDays(30);
     store.removeSynced(31 * day);
-    Test.assertEqual(-1, store.items.indexOf(note));
+    Test.assertEqual(-1, store.list().indexOf(note));
 
-    // The phone has it, but the receiver still waits for automatic upload.
     note = queuedNote(store);
     NoteStorage.savePhoneReceipt(note.id);
     Settings.setRetentionDays(0);
     store.removeSynced(day);
-    Test.assert(store.items.indexOf(note) >= 0);
+    Test.assert(store.list().indexOf(note) >= 0);
 
     SyncTargets.save(note, {0 => [url, SyncTargets.COMPLETE, false, 0]});
     store.removeSynced(day);
-    Test.assertEqual(-1, store.items.indexOf(note));
+    Test.assertEqual(-1, store.list().indexOf(note));
     Settings.setRetentionDays(-1);
     return true;
 }
@@ -202,7 +218,6 @@ function recordButtonAutoStaysTopRightWithoutRide(logger as Test.Logger) as Lang
     Test.assertEqual(Settings.RECORD_BUTTON_BOTTOM_LEFT, Settings.recordButton());
     Settings.setRecordButton(Settings.RECORD_BUTTON_AUTO);
     Test.assertEqual(Settings.RECORD_BUTTON_AUTO, Settings.recordButton());
-    // No activity runs in the test simulator.
     Test.assert(!RecordButton.bottomLeft());
     Settings.setRecordButton(Settings.RECORD_BUTTON_TOP_RIGHT);
     return true;
@@ -262,7 +277,6 @@ function twoPageOpusNote(store as Notes) as Note {
 
 (:test)
 function oggChecksumMatchesEncoder(logger as Test.Logger) as Lang.Boolean {
-    // First page of an Ogg Opus file written by ffmpeg.
     var page = [0x4f, 0x67, 0x67, 0x53, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0xb9, 0x31, 0x24, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x75, 0x14, 0x30, 0x0d,
         0x01, 0x13, 0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64, 0x01, 0x01, 0x38, 0x01,
