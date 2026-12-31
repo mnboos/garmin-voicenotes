@@ -61,6 +61,50 @@ function headerOnlyRecordingCountsAsSilent(logger as Test.Logger) as Lang.Boolea
     return true;
 }
 
+// Stands in for the companion build, where Direct Bluetooth can be sending a long note.
+class TransferringApp extends VoicenotesApp {
+    var transferring as Lang.Boolean = true;
+    function initialize() {
+        VoicenotesApp.initialize();
+        notes = new Notes();
+        upload = new Upload(notes);
+        recorder = new TransferAwareRecorder(notes, self);
+    }
+    function stopDirectSync() as Void {
+        transferring = false;
+    }
+}
+
+class TransferAwareRecorder extends Recorder {
+    var owner as TransferringApp;
+    var starts as Lang.Number = 0;
+    var overlapped as Lang.Boolean = false;
+    function initialize(store as Notes, app as TransferringApp) {
+        Recorder.initialize(store);
+        owner = app;
+    }
+    function start() as Void {
+        starts++;
+        overlapped = owner.transferring;
+    }
+}
+
+(:test)
+function recordingStopsRunningNoteTransfer(logger as Test.Logger) as Lang.Boolean {
+    var app = new TransferringApp();
+    var recorder = app.recorder as TransferAwareRecorder;
+    app.toggle();
+    Test.assertEqual(1, recorder.starts);
+    Test.assert(!recorder.overlapped);
+
+    app.transferring = true;
+    app.autoStartPending = true;
+    app.autoStart();
+    Test.assertEqual(2, recorder.starts);
+    Test.assert(!recorder.overlapped);
+    return true;
+}
+
 (:test)
 function unreadCatalogueIsNotOverwritten(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
