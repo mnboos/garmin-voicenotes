@@ -13,6 +13,11 @@ module PhoneSync {
     const PROTOCOL_VERSION = 1;
     const BLOCK_BYTES = 4096;
 
+    // Where the last block began. Chunk sizes vary, so finding an offset from the start of a long
+    // note takes longer with every block. Keeping the start also makes a repeated request fast.
+    var lastNoteId as Lang.String? = null;
+    var lastPosition as ChunkPosition? = null;
+
     // Sync to the Android companion can be turned off in the settings.
     function enabled() as Lang.Boolean {
         return Settings.phoneSync();
@@ -253,6 +258,7 @@ module PhoneSync {
         };
     }
 
+    // Reads up to limit bytes at offset, across as many stored chunks as needed.
     function readBlock(
         note as Note,
         offset as Lang.Number,
@@ -261,21 +267,35 @@ module PhoneSync {
         if (offset < 0 || offset >= note.bytes) {
             return null;
         }
-        for (var i = 0; i < note.chunks; i++) {
-            var data = NoteStorage.readChunk(note.id, i);
-            if (data == null) {
-                return null;
-            }
-            if (offset < data.size()) {
-                var end = offset + limit;
-                if (end > data.size()) {
-                    end = data.size();
-                }
-                return data.slice(offset, end);
-            }
-            offset -= data.size();
+        var index = 0;
+        var firstByte = 0;
+        var known = lastPosition;
+        if (known != null && note.id.equals(lastNoteId) && offset >= known.firstByte) {
+            index = known.index;
+            firstByte = known.firstByte;
         }
-        return null;
+        var block = []b;
+        while (index < note.chunks && block.size() < limit) {
+            var chunk = NoteStorage.readChunk(note.id, index);
+            if (chunk == null) {
+                break;
+            }
+            var start = offset + block.size() - firstByte;
+            if (start < chunk.size()) {
+                if (block.size() == 0) {
+                    lastNoteId = note.id;
+                    lastPosition = new ChunkPosition(index, firstByte);
+                }
+                var end = start + limit - block.size();
+                if (end > chunk.size()) {
+                    end = chunk.size();
+                }
+                block.addAll(chunk.slice(start, end));
+            }
+            firstByte += chunk.size();
+            index++;
+        }
+        return block.size() > 0 ? block : null;
     }
 }
 

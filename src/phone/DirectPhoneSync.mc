@@ -118,6 +118,7 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
                 if (serviceUuid.equals(uuid)) {
                     try {
                         BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_OFF);
+                        lastActivity = System.getTimer();
                         device = BluetoothLowEnergy.pairDevice(result);
                         if (device == null) {
                             app.finishDirectSync("Could not connect to phone");
@@ -166,9 +167,7 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
         var request = requestCharacteristic;
         var timeout = request == null ? SCAN_TIMEOUT_MS : TIMEOUT_MS;
         if (System.getTimer() - lastActivity > timeout) {
-            app.finishDirectSync(
-                request == null ? "Open Android direct sync" : "Bluetooth sync timed out"
-            );
+            app.finishDirectSync(timeoutText());
         } else if (request != null && !busy) {
             try {
                 busy = true;
@@ -178,6 +177,14 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
                 app.finishDirectSync("Bluetooth read failed");
             }
         }
+    }
+
+    // Tells apart a phone that was not found, one that never connected, and a stalled transfer.
+    function timeoutText() as Lang.String {
+        if (requestCharacteristic != null) {
+            return "Bluetooth sync timed out";
+        }
+        return device == null ? "Open Android direct sync" : "Phone did not connect";
     }
 
     function onCharacteristicRead(
