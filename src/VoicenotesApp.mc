@@ -416,17 +416,9 @@ class VoicenotesApp extends Application.AppBase {
         autoStartPending = false;
         recorder.restoreDraft();
         if (isIdle()) {
-            startRecording();
+            phoneMessage = "";
+            recorder.start();
         }
-    }
-    // Reading and encrypting a note for the phone would compete with the microphone callbacks.
-    (:typecheck(disableBackgroundCheck))
-    function startRecording() as Void {
-        if (self has :stopDirectSync) {
-            stopDirectSync();
-        }
-        phoneMessage = "";
-        recorder.start();
     }
     (:typecheck(disableBackgroundCheck))
     function showSettings() as Void {
@@ -581,7 +573,8 @@ class VoicenotesApp extends Application.AppBase {
             recorder.stop();
         } else if (!upload.busy) {
             upload.message = "";
-            startRecording();
+            phoneMessage = "";
+            recorder.start();
         }
     }
     (:typecheck(disableBackgroundCheck))
