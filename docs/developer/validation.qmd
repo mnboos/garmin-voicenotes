@@ -17,4 +17,5 @@ aliases:
 - While a note plays, skip in both directions with UP and DOWN, or with the on-screen labels on touch models. Include quick repeated presses, both ends of the note, and a recording of several minutes. Check that the audio matches the displayed time, and that holding UP opens the menu without skipping.
 - Test automatic upload after reconnecting with the app open and closed. Interrupt an upload, retry, and compare the receiver checksum.
 - Disable automatic upload and verify manual upload still works.
+- With **Karoo remote** on, start and stop recordings from the Karoo with **Auto-save** on and off, and from **Saved notes** and during playback. Turn the setting off and on several times, restart the Karoo, ride out of range and back, and run **Direct Bluetooth** in between. Check that the watch reconnects each time.
 - For phone sync, complete the [Android beta hardware checks](android-development.qmd#physical-device-acceptance).

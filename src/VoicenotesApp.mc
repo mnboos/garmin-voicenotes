@@ -29,6 +29,7 @@ class VoicenotesApp extends Application.AppBase {
     (:companion)
     var directProfileReady as Lang.Boolean = false;
     var karooRemote as KarooRemote? = null;
+    var karooProfileReady as Lang.Boolean = false;
     (:simulatorTest)
     var simulatorTest as SimulatorTest? = null;
     var autoStartPending as Lang.Boolean = false;
@@ -282,7 +283,7 @@ class VoicenotesApp extends Application.AppBase {
         }
         recorder.tick();
         if (karooRemote != null) {
-            karooRemote.reportState();
+            karooRemote.tick();
         }
         if (!recorder.active && !recorder.awaitingDecision && player == null && !browsingNotes) {
             upload.tick();

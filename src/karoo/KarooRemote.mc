@@ -1,5 +1,6 @@
 import Toybox.BluetoothLowEnergy;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.WatchUi;
 
 /** BLE packet format defined in docs/ble-button-protocol.md in karoo-homeassistant. */
@@ -29,6 +30,7 @@ enum KarooRecordingState {
 
 enum KarooPhase {
     KAROO_PAUSED,
+    KAROO_RETRYING,
     KAROO_REGISTERING,
     KAROO_SCANNING,
     KAROO_CONNECTING,
@@ -45,12 +47,14 @@ enum KarooPhase {
  */
 class KarooRemote extends BluetoothLowEnergy.BleDelegate {
     private const ENABLE_NOTIFICATIONS = [0x01, 0x00]b;
+    private const RETRY_DELAY_MS = 5000;
+    private const CONNECT_TIMEOUT_MS = 20000;
     private var app as VoicenotesApp;
     private var serviceUuid as BluetoothLowEnergy.Uuid;
     private var commandUuid as BluetoothLowEnergy.Uuid;
     private var stateUuid as BluetoothLowEnergy.Uuid;
-    private var profileReady as Lang.Boolean = false;
     private var phase as KarooPhase = KAROO_PAUSED;
+    private var phaseStarted as Lang.Number = 0;
     private var device as BluetoothLowEnergy.Device? = null;
     private var stateCharacteristic as BluetoothLowEnergy.Characteristic? = null;
     private var lastSequence as Lang.Number? = null;
@@ -65,12 +69,12 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
     }
 
     function start() as Void {
-        if (phase != KAROO_PAUSED) {
+        if (phase != KAROO_PAUSED && phase != KAROO_RETRYING) {
             return;
         }
         try {
             BluetoothLowEnergy.setDelegate(self);
-            if (profileReady) {
+            if (app.karooProfileReady) {
                 scan();
             } else {
                 phase = KAROO_REGISTERING;
@@ -83,7 +87,7 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
                 });
             }
         } catch (e) {
-            phase = KAROO_PAUSED;
+            retryLater();
             Log.warn("Start Karoo remote", e);
         }
     }
@@ -105,12 +109,35 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
         return phase == KAROO_READY || phase == KAROO_WRITING_STATE;
     }
 
+    /** Called every second while the app is open. */
+    function tick() as Void {
+        var elapsed = System.getTimer() - phaseStarted;
+        if (phase == KAROO_RETRYING) {
+            if (elapsed >= RETRY_DELAY_MS) {
+                start();
+            }
+        } else if (phase == KAROO_CONNECTING || phase == KAROO_SUBSCRIBING) {
+            // The system keeps looking for a paired address even after the Karoo has changed it.
+            if (elapsed >= CONNECT_TIMEOUT_MS) {
+                Log.warn("Connect to Karoo", "timed out");
+                reconnect();
+            }
+        } else {
+            reportState();
+        }
+    }
+
+    private function retryLater() as Void {
+        phase = KAROO_RETRYING;
+        phaseStarted = System.getTimer();
+    }
+
     private function scan() as Void {
         try {
             phase = KAROO_SCANNING;
             BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_SCANNING);
         } catch (e) {
-            phase = KAROO_PAUSED;
+            retryLater();
             Log.warn("Scan for Karoo", e);
         }
     }
@@ -144,15 +171,29 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
         if (!serviceUuid.equals(uuid)) {
             return;
         }
-        profileReady = status == BluetoothLowEnergy.STATUS_SUCCESS;
+        app.karooProfileReady = status == BluetoothLowEnergy.STATUS_SUCCESS;
         if (phase != KAROO_REGISTERING) {
             return;
         }
-        if (profileReady) {
+        if (app.karooProfileReady) {
             scan();
         } else {
-            phase = KAROO_PAUSED;
+            retryLater();
             Log.warn("Register Karoo profile", status);
+        }
+    }
+
+    function onScanStateChange(
+        state as BluetoothLowEnergy.ScanState,
+        status as BluetoothLowEnergy.Status
+    ) as Void {
+        if (
+            phase == KAROO_SCANNING &&
+            state == BluetoothLowEnergy.SCAN_STATE_SCANNING &&
+            status != BluetoothLowEnergy.STATUS_SUCCESS
+        ) {
+            retryLater();
+            Log.warn("Scan for Karoo", status);
         }
     }
 
@@ -177,6 +218,7 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
 
     private function connect(result as BluetoothLowEnergy.ScanResult) as Void {
         phase = KAROO_CONNECTING;
+        phaseStarted = System.getTimer();
         try {
             BluetoothLowEnergy.setScanState(BluetoothLowEnergy.SCAN_STATE_OFF);
             device = BluetoothLowEnergy.pairDevice(result);
@@ -213,6 +255,7 @@ class KarooRemote extends BluetoothLowEnergy.BleDelegate {
         }
         try {
             phase = KAROO_SUBSCRIBING;
+            phaseStarted = System.getTimer();
             cccd.requestWrite(ENABLE_NOTIFICATIONS);
         } catch (e) {
             Log.warn("Subscribe to Karoo", e);

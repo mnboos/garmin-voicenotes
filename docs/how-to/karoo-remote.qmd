@@ -12,8 +12,8 @@ A button on a Hammerhead Karoo bike computer can start and stop recordings on th
 
 ## Set up the watch
 
-1. Open Voicenotes and go to **Saved notes**: tap the bottom of the screen, or press DOWN or MENU. Open **Settings** at the end of the list.
-2. Turn on **Karoo remote**. You can also turn it on in the app settings in Garmin Connect.
+1. Open Voicenotes and hold **UP** (**MENU**) to open **Settings**. On touch watches without a MENU button, choose **Settings** at the end of **Saved notes**.
+2. Open **Recording** and turn on **Karoo remote**. You can also turn it on in the app settings in Garmin Connect.
 3. Go back to the home screen. *Karoo...* under the title means the watch is searching. *Karoo* in green means it is connected.
 
 The watch only connects while Voicenotes is open. Scanning uses some battery, so the setting is off by default.
