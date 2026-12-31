@@ -27,7 +27,12 @@ if ! listening; then
 fi
 # monkeydo can exit with 1 after passing tests, so read the summary instead.
 # A stalled simulator never answers; give up after five minutes.
-perl -e 'alarm shift; exec @ARGV' 300 "$sdk/bin/monkeydo" "$out/PhoneSync.prg" "$device" -t |
+# Java ignores SIGALRM, so kill monkeydo's whole process group when the time is up.
+perl -e '$limit = shift; $pid = fork // die "fork: $!";
+    if (!$pid) { setpgrp(0, 0); exec @ARGV or die "exec: $!" }
+    $SIG{ALRM} = sub { kill "KILL", -$pid; print STDERR "monkeydo timed out after ${limit}s\n"; exit 124 };
+    alarm $limit; waitpid $pid, 0; exit($? >> 8)' \
+    300 "$sdk/bin/monkeydo" "$out/PhoneSync.prg" "$device" -t |
     tee "$out/results.txt" || true
 grep -q '^PASSED' "$out/results.txt" || {
     echo 'Phone sync tests did not pass. If no results appeared, restart the simulator.' >&2

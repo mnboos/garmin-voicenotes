@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise the fēnix 8 simulator and Garmin's tethered SDK on an Android AVD."""
+"""
+Exercise the watch simulator and Garmin's tethered SDK on an Android AVD.
+"""
 import argparse
 import contextlib
 import hashlib
@@ -14,14 +16,25 @@ import subprocess
 import sys
 import threading
 import time
+from typing import TYPE_CHECKING
 import uuid
 import xml.etree.ElementTree as ET
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "ch.voicenotes.inbox.e2e"
 ACTIVITY = PACKAGE + "/ch.voicenotes.inbox.InboxActivity"
 BACKGROUND_WINDOW_SECONDS = 25
 WINDOWS = sys.platform == "win32"
+COMPOSE = ("docker", "compose", "-f", "compose.dev.yaml")
+GARMIN_SERVICE = "garmin-simulator"
+SDK_IN_CONTAINER = "/opt/connectiq/sdk"
+
+
+def container_path(path):
+    return "/workspace/" + path.relative_to(ROOT).as_posix()
 SIZE = 32044
 SHA256 = "953ea453dce7245c7e2153012000d3bf686cee2b75cc6d30f60da90812b64022"
 
@@ -43,6 +56,31 @@ def wait_for(label, probe, seconds=35):
     raise RuntimeError(f"Timed out waiting for {label}")
 
 
+def start_headless_garmin(output, cleanup):
+    project = "voicenotes-e2e-" + output.name
+    compose = (*COMPOSE, "-p", project)
+    cleanup.callback(run, *compose, "down", check=False, timeout=60)
+    print("Starting an isolated headless Garmin simulator.", flush=True)
+    run(*compose, "up", "-d", "--build", "--wait", "--wait-timeout", "90",
+        GARMIN_SERVICE, timeout=600)
+    address = run(*compose, "port", GARMIN_SERVICE, "17382").stdout.decode().strip()
+    port = int(address.rsplit(":", 1)[1])
+    log_path = output / "tether.log"
+    with log_path.open("wb") as log:
+        proxy = subprocess.Popen([*compose, "exec", "-T", "--interactive=false", GARMIN_SERVICE,
+                                  "python3", "simulator/tether.py"], cwd=ROOT,
+                                 stdout=log, stderr=subprocess.STDOUT)
+    cleanup.callback(proxy.terminate)
+
+    def proxy_ready():
+        if proxy.poll() is not None:
+            raise RuntimeError(f"Garmin tether relay exited. See {log_path}")
+        return b"Listening for Garmin tether" in log_path.read_bytes()
+
+    wait_for("headless Garmin tether relay", proxy_ready, 15)
+    return compose, port
+
+
 def listening(port):
     with socket.socket() as probe:
         probe.settimeout(0.3)
@@ -55,16 +93,16 @@ def emulator_devices(adb):
                 if (match := re.fullmatch(r"(emulator-\d+)\s+(\S+)", line)))
 
 
-def select_emulator(adb, emulator, serial, avd):
+def select_emulator(adb, emulator, serial, avd, *, headless=False, cleanup=None):
     if serial and not re.fullmatch(r"emulator-\d+", serial):
         raise RuntimeError("--serial must name an Android emulator, for example emulator-5554.")
     devices = emulator_devices(adb)
     if serial:
         if serial not in devices:
             raise RuntimeError(f"Android emulator {serial} is absent. Omit --serial to boot an AVD.")
-    elif len(devices) == 1:
+    elif len(devices) == 1 and not headless:
         serial = next(iter(devices))
-    elif devices:
+    elif devices and not headless:
         raise RuntimeError(f"Multiple Android emulators are running: {', '.join(devices)}. Select one with --serial.")
     else:
         available = run(emulator, "-list-avds").stdout.decode().splitlines()
@@ -76,14 +114,21 @@ def select_emulator(adb, emulator, serial, avd):
         print(f"Starting Android emulator {avd}.", flush=True)
         options = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
         boot_args = ["-no-snapshot-load"] if WINDOWS else []
+        if headless:
+            boot_args = ["-no-window", "-no-snapshot", "-read-only", "-no-boot-anim",
+                         "-memory", "3072", "-gpu", "swiftshader"]
         emulator_process = subprocess.Popen([emulator, "-avd", avd, *boot_args], cwd=ROOT,
                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                             **options)
+        if headless:
+            cleanup.callback(emulator_process.terminate)
 
         def booted_serial():
             if emulator_process.poll() not in (None, 0):
                 raise RuntimeError(f"Android emulator {avd} exited with code {emulator_process.returncode}")
             for candidate, state in emulator_devices(adb).items():
+                if headless and candidate in devices:
+                    continue
                 if state == "device" and run(
                     adb, "-s", candidate, "emu", "avd", "name", check=False
                 ).stdout.decode().splitlines()[:1] == [avd]:
@@ -91,6 +136,8 @@ def select_emulator(adb, emulator, serial, avd):
             return None
 
         serial = wait_for(f"Android emulator {avd} to connect", booted_serial, seconds=180)
+        if headless:
+            cleanup.callback(run, adb, "-s", serial, "emu", "kill", check=False, timeout=10)
 
     def android_ready():
         if emulator_devices(adb).get(serial) != "device":
@@ -106,15 +153,34 @@ def select_emulator(adb, emulator, serial, avd):
 class Tether:
     """Relay the vendor's bytes unchanged. Drop only the Android socket on demand."""
 
-    def __init__(self, port):
+    def __init__(self, port: int, *, garmin_port: int | None = None) -> None:
         self.port = port
+        self.garmin_port = garmin_port
         self.closed = threading.Event()
         self.pause_phone = threading.Event()
         self.disconnect_watch = threading.Event()
         self.dropped = threading.Event()
         self.connected = threading.Event()
+        self.pause_when: Callable[[], bool] | None = None
+        self.pause_limit = 0
+        self.pause_bytes = 0
+
+    def pause_after_bytes(self, limit: int, when: "Callable[[], bool]") -> None:
+        """
+        Arm a byte limit that starts when the condition is met.
+        """
+        if limit <= 0:
+            raise ValueError("The interruption byte limit must be positive")
+        self.pause_limit = limit
+        self.pause_bytes = 0
+        self.pause_when = when
 
     def __enter__(self):
+        self.listener = None
+        if self.garmin_port is not None:
+            self.thread = threading.Thread(target=self.serve, daemon=True)
+            self.thread.start()
+            return self
         self.listener = socket.socket()
         try:
             self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -131,13 +197,28 @@ class Tether:
     def __exit__(self, *_):
         self.closed.set()
         self.thread.join(3)
-        self.listener.close()
+        if self.listener is not None:
+            self.listener.close()
 
     def serve(self):
         while not self.closed.is_set():
+            if self.disconnect_watch.is_set():
+                self.closed.wait(0.1)
+                continue
             try:
-                watch, _ = self.listener.accept()
-            except TimeoutError:
+                if self.listener is None:
+                    watch = socket.create_connection(("127.0.0.1", self.garmin_port), timeout=0.25)
+                    with contextlib.ExitStack() as pending:
+                        pending.enter_context(watch)
+                        if watch.recv(1) != b"\x01":
+                            self.closed.wait(0.1)
+                            continue
+                        pending.pop_all()
+                else:
+                    watch, _ = self.listener.accept()
+            except (TimeoutError, ConnectionRefusedError, ConnectionResetError):
+                if self.listener is None:
+                    self.closed.wait(0.1)
                 continue
             with watch:
                 watch.settimeout(0.3)
@@ -149,8 +230,8 @@ class Tether:
                 finally:
                     self.connected.clear()
 
-    def relay(self, watch):
-        phone = None
+    def relay(self, watch: socket.socket) -> None:
+        phone: socket.socket | None = None
         try:
             while not self.closed.is_set() and not self.disconnect_watch.is_set():
                 if self.pause_phone.is_set():
@@ -174,6 +255,11 @@ class Tether:
                             return
                         if phone is not None:
                             phone.sendall(payload)
+                            if self.pause_when is not None and self.pause_when():
+                                self.pause_bytes += len(payload)
+                                if self.pause_bytes >= self.pause_limit:
+                                    self.pause_when = None
+                                    self.pause_phone.set()
                     elif payload:
                         watch.sendall(payload)
                     else:
@@ -185,13 +271,20 @@ class Tether:
 
 
 class Suite:
-    def __init__(self, adb, serial, sdk, output, openssl):
+    def __init__(self, adb, serial, sdk, output, openssl, *, compose=None):
         self.adb = (adb, "-s", serial)
         self.sdk = sdk
         self.output = output
         self.openssl = openssl
         self.watch_log = output / "watch.log"
         self.launches = []
+        self.compose = compose
+
+    def garmin_command(self, tool):
+        if self.compose is not None:
+            return (*self.compose, "exec", "-T", "--interactive=false", GARMIN_SERVICE,
+                    f"{SDK_IN_CONTAINER}/bin/{tool}")
+        return (self.sdk / "bin" / (tool + ".bat" if WINDOWS else tool),)
 
     def phone(self, *args, check=True):
         return run(*self.adb, *args, check=check)
@@ -234,46 +327,69 @@ class Suite:
         tree = ET.parse(strings)
         tree.find("string[@id='Voicenotes']").text = "VNE2E"
         tree.write(strings, encoding="utf-8")
-        (self.output / "RunId.mc").write_text('const TEST_RUN = "' + uuid.uuid4().hex + '";\n')
+        headless = "true" if self.compose is not None else "false"
+        (self.output / "RunId.mc").write_text(
+            f'const TEST_RUN = "{uuid.uuid4().hex}";\nconst HEADLESS_TEST = {headless};\n'
+        )
         jungle = self.output / "test.jungle"
+        path = container_path if self.compose is not None else str
         jungle.write_text(
             "project.manifest = manifest.xml\n"
-            f"base.sourcePath = {ROOT / 'src'};{ROOT / 'simulator'};{Path(__file__).resolve().parent};RunId.mc\n"
+            f"base.sourcePath = {path(ROOT / 'src')};{path(ROOT / 'simulator')};{path(Path(__file__).resolve().parent)};RunId.mc\n"
             "base.resourcePath = resources\n"
-            f"fenix847mm.resourcePath = $(base.resourcePath);{ROOT / 'launcher-icons/65'};{ROOT / 'resources-fenix8'}\n"
+            f"fenix847mm.resourcePath = $(base.resourcePath);{path(ROOT / 'launcher-icons/65')};{path(ROOT / 'resources-fenix8')}\n"
         )
-        key = self.output.parent / "test-key.der"
-        if not key.exists():
+        key = "/tmp/connectiq-developer.der" if self.compose is not None else self.output.parent / "test-key.der"
+        if self.compose is None and not key.exists():
             run(self.openssl, "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:4096",
                 "-out", self.output / "test-key.pem")
             run(self.openssl, "pkcs8", "-topk8", "-nocrypt", "-outform", "DER",
                 "-in", self.output / "test-key.pem", "-out", key)
             (self.output / "test-key.pem").unlink()
         self.artifact = self.output / "VNE2E.prg"
-        result = run(self.sdk / ("bin/monkeyc.bat" if WINDOWS else "bin/monkeyc"),
-                     "-f", jungle,
-                     "-o", self.artifact, "-y", key, "--typecheck", "3", "-w", "-r", "-d", "fenix847mm")
+        result = run(*self.garmin_command("monkeyc"), "-f", path(jungle),
+                     "-o", path(self.artifact), "-y", key, "--typecheck", "3", "-w", "-r", "-d", "fenix847mm",
+                     timeout=600)
         (self.output / "build.log").write_bytes(result.stdout + result.stderr)
 
     def launch_watch(self):
-        launcher = self.sdk / ("bin/monkeydo.bat" if WINDOWS else "bin/monkeydo")
+        artifact = container_path(self.artifact) if self.compose is not None else self.artifact
         options = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
+        pidfile = None
+        command = (*self.garmin_command("monkeydo"), artifact, "fenix847mm")
+        if self.compose is not None:
+            pidfile = "/tmp/voicenotes-launch-" + uuid.uuid4().hex
+            command = (*self.compose, "exec", "-T", "--interactive=false", GARMIN_SERVICE, "bash", "-c",
+                       'set -m; pidfile=$1; shift; "$@" & pid=$!; '
+                       'printf "%s\\n" "$pid" > "$pidfile"; wait "$pid"; status=$?; '
+                       'rm -f -- "$pidfile"; exit "$status"',
+                       "launch-watch", pidfile, f"{SDK_IN_CONTAINER}/bin/monkeydo", artifact, "fenix847mm")
         with self.watch_log.open("ab") as log:
-            launch = subprocess.Popen([launcher, self.artifact, "fenix847mm"],
+            launch = subprocess.Popen(command,
                                       cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
                                       **options)
-        self.launches.append(launch)
+            self.launches.append((launch, pidfile))
         return launch
 
     def stop_launchers(self):
-        for launch in self.launches:
+        for launch, pidfile in self.launches:
             if launch.poll() is None:
-                if WINDOWS:
-                    run("taskkill.exe", "/PID", str(launch.pid), "/T", "/F", check=False, timeout=10)
-                else:
-                    with contextlib.suppress(ProcessLookupError):
-                        os.killpg(launch.pid, signal.SIGTERM)
-                launch.wait(timeout=5)
+                # A stalled simulator can hang these commands. Never let cleanup hide the test's own error.
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    if pidfile is not None:
+                        run(*self.compose, "exec", "-T", GARMIN_SERVICE, "bash", "-c",
+                            'if read -r pid < "$1"; then kill -- "-$pid" 2>/dev/null || true; fi',
+                            "stop-watch", pidfile, check=False, timeout=10)
+                    elif WINDOWS:
+                        run("taskkill.exe", "/PID", str(launch.pid), "/T", "/F", check=False, timeout=10)
+                    else:
+                        with contextlib.suppress(ProcessLookupError):
+                            os.killpg(launch.pid, signal.SIGTERM)
+                try:
+                    launch.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    launch.kill()
+                    launch.wait(timeout=5)
         self.launches.clear()
 
     def open_watch(self, phase):
@@ -282,7 +398,7 @@ class Suite:
         for attempt in range(attempts):
             self.launch_watch()
             try:
-                return self.watch_ready(phase, offset, seconds=9)
+                return self.watch_ready(phase, offset, seconds=60 if self.compose is not None else 9)
             except RuntimeError:
                 self.stop_launchers()
                 if attempt == attempts - 1:
@@ -293,8 +409,12 @@ class Suite:
                 print("Retrying after Garmin's app launcher stalled.", flush=True)
                 time.sleep(2)
 
-    def watch_event(self, pattern, start=0):
-        return re.search("VN-E2E " + pattern, self.watch_log.read_text(errors="replace")[start:])
+    def watch_event(self, pattern: str, start: int = 0) -> re.Match[str] | None:
+        try:
+            log = self.watch_log.read_text(errors="replace")
+        except FileNotFoundError:
+            return None
+        return re.search("VN-E2E " + pattern, log[start:])
 
     def watch_ready(self, phase, start=0, seconds=25):
         return wait_for(f"watch phase {phase}", lambda: self.watch_event(
@@ -322,24 +442,71 @@ class Suite:
             raise RuntimeError(f"Partial file still exists for {note}")
         (self.output / f"note-{phase}.wav").write_bytes(audio)
 
-    def exercise(self, tether, require_background):
-        first = self.open_watch(1)
-        print("In Garmin Simulator, choose adb Connection > Start.", flush=True)
+    def simulator_keys(self, *keys: str) -> None:
+        if self.compose is None:
+            raise RuntimeError("Automatic simulator input requires headless mode")
+        run(*self.compose, "exec", "-T", GARMIN_SERVICE,
+            "bash", "simulator/send-keys.sh", *keys, timeout=20)
+
+    def connect_tether(self, tether: Tether) -> None:
+        if tether.connected.is_set():
+            return
+        if self.compose is None:
+            print("In Garmin Simulator, choose adb Connection > Start.", flush=True)
+        else:
+            # Connection loss and Release can each open an SDK information dialog.
+            self.simulator_keys("adb-release", "adb-start")
         wait_for("Garmin tether (adb Connection > Start)", tether.connected.is_set, 90)
-        print("If a pairing code appears, confirm the matching code on both simulators.", flush=True)
+
+    def confirm_pairing(self):
+        watch_code = wait_for("watch pairing code", lambda: self.watch_event(r"pairing (\d{6})"), 60).group(1)
+        expected = f"{watch_code[:3]} {watch_code[3:]}"
+        hierarchy = "/data/local/tmp/voicenotes-pairing.xml"
+
+        def matching_button():
+            dump = self.phone("shell", "uiautomator", "dump", hierarchy, check=False)
+            if dump.returncode != 0:
+                return None
+            xml = self.phone("exec-out", "cat", hierarchy, check=False).stdout
+            if not xml:
+                return None
+            nodes = list(ET.fromstring(xml).iter("node"))
+            message = next((node.get("text", "") for node in nodes
+                            if node.get("resource-id") == "android:id/message"), "")
+            code = re.search(r"\b\d{3} \d{3}\b", message)
+            if code is None:
+                return None
+            if code.group() != expected:
+                raise RuntimeError("The phone and watch pairing codes differ")
+            for node in nodes:
+                if node.get("text", "").casefold() == "codes match":
+                    return re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+            return None
+
+        x1, y1, x2, y2 = map(int, wait_for("Android pairing confirmation", matching_button, 60).groups())
+        self.phone("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+    def exercise(self, tether: Tether, require_background: bool) -> None:
+        disconnects = self.phone_log().count("End of input reached")
+        tether.pause_after_bytes(8192, lambda: self.watch_event(r"queued 2 ") is not None)
+        if self.compose is not None:
+            self.connect_tether(tether)
+        first = self.open_watch(1)
+        self.connect_tether(tether)
+        if self.compose is None:
+            print("If a pairing code appears, confirm the matching code on both simulators.", flush=True)
+        else:
+            self.confirm_pairing()
         wait_for("Garmin ping/pong", lambda: "Garmin ping/pong verified" in self.phone_log(), 90)
         wait_for("first recording while pairing completes", lambda: self.audio(first), 90)
         self.verify_note(1, first)
         print("PASS 1/3 - WAV saved, played automatically, and acknowledged", flush=True)
 
         second = wait_for("second watch fixture", lambda: self.watch_event(r"queued 2 ([a-f0-9-]+)")).group(1)
-        wait_for("mid-transfer checkpoint", lambda: len(self.audio(second, partial=True)) >= SIZE // 2, 30)
-        disconnects = self.phone_log().count("End of input reached")
-        tether.pause_phone.set()
-        wait_for("relay to drop Android's socket", tether.dropped.is_set, 5)
+        wait_for("relay to interrupt the second recording", tether.dropped.is_set, 30)
         wait_for("Android to detect the closed socket", lambda:
                  self.phone_log().count("End of input reached") > disconnects)
-        saved = self.audio(second, partial=True)
+        saved = wait_for("persisted partial recording", lambda: self.audio(second, partial=True), 10)
         if not 0 < len(saved) < SIZE or self.audio(second):
             raise RuntimeError("Fault injection did not stop an incomplete transfer")
         if self.watch_event(rf"receipt 2 {second}"):
@@ -363,8 +530,7 @@ class Suite:
                          self.watch_event(r"exiting ([a-f0-9-]+)")).group(1)
         wait_for("watch app shutdown", lambda: self.watch_event(rf"stopped 3 {third}"))
         if not tether.connected.is_set():
-            print("Choose adb Connection > Start with the watch app exited.", flush=True)
-            wait_for("Garmin tether with the watch app exited", tether.connected.is_set, 90)
+            self.connect_tether(tether)
         attempts = self.phone_log().count("Wrote ")
         wait_for("Android to request sync while the watch app is exited", lambda:
                  self.phone_log().count("Wrote ") > attempts or self.audio(third))
@@ -380,11 +546,12 @@ class Suite:
         tether.disconnect_watch.set()
         wait_for("the Garmin tether to close", lambda: not tether.connected.is_set())
         self.stop_launchers()
+        if self.compose is not None:
+            self.simulator_keys("adb-release")
         if third != self.open_watch(3):
             raise RuntimeError("Queued note ID changed after reopening the watch app")
         tether.disconnect_watch.clear()
-        print("Choose adb Connection > Start for the reopened watch app.", flush=True)
-        wait_for("Garmin tether after reopening", tether.connected.is_set, 90)
+        self.connect_tether(tether)
         self.verify_note(3, third)
         if self.files() != {note + ".wav" for note in (first, second, third)}:
             raise RuntimeError("Unexpected inbox files after the app-exit test")
@@ -398,19 +565,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
     parser.add_argument("--avd", default=os.environ.get("VOICENOTES_ANDROID_AVD"),
-                        help="Android virtual device to boot when no emulator is running")
+                        help="Android virtual device to boot")
+    parser.add_argument("--headless", action="store_true",
+                        help="boot Android without a window and run Garmin in Docker")
     parser.add_argument("--require-background", action="store_true")
     args = parser.parse_args()
-    if not WINDOWS and sys.platform != "darwin":
-        parser.error("this simulator suite supports Windows and macOS")
+    if not WINDOWS and sys.platform != "darwin" and not (args.headless and sys.platform.startswith("linux")):
+        parser.error("the desktop suite supports Windows and macOS; headless also supports Linux")
+    if args.serial and not re.fullmatch(r"emulator-\d+", args.serial):
+        parser.error("--serial must name an Android emulator, for example emulator-5554.")
     companion = Path(os.environ.get("VOICENOTES_COMPANION_DIR")
                      or (ROOT.parent if WINDOWS else Path.home() / "src")
                      / "garmin-voicenotes-companion").expanduser().resolve()
     companion_build = companion / "build-debug.sh"
     if not companion_build.is_file():
         parser.error(f"Android companion build script missing at {companion_build}. Set VOICENOTES_COMPANION_DIR.")
-    default_android = (Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk" if WINDOWS
-                       else Path.home() / "Library/Android/sdk")
+    if WINDOWS:
+        default_android = Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk"
+    elif sys.platform == "darwin":
+        default_android = Path.home() / "Library/Android/sdk"
+    else:
+        default_android = Path.home() / "Android/Sdk"
     android = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or default_android)
     adb = android / ("platform-tools/adb.exe" if WINDOWS else "platform-tools/adb")
     emulator = android / ("emulator/emulator.exe" if WINDOWS else "emulator/emulator")
@@ -425,26 +600,30 @@ def main():
     else:
         bash, openssl = "bash", "openssl"
         sdk_command = ("bash", "build.sh", "--sdk")
-    sdk = Path(run(*sdk_command).stdout.decode().strip())
-    serial = select_emulator(adb, emulator, args.serial, args.avd)
-    if not listening(1234):
-        subprocess.run(["just", "garmin-simulator"], cwd=ROOT, check=True, timeout=30)
-        wait_for("the Garmin simulator on port 1234", lambda: listening(1234))
-
     output = ROOT / ".tools/simulator-tests" / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
     output.mkdir(parents=True)
     print(f"Test artifacts: {output}", flush=True)
-    suite = Suite(adb, serial, sdk, output, openssl)
-    existing_forward = f"{serial} tcp:7381 tcp:7381"
-    forwards = suite.phone("forward", "--list").stdout.decode().splitlines()
-    replace_forward = existing_forward in forwards
     with contextlib.ExitStack() as stack:
-        if replace_forward:
+        if args.headless:
+            compose, garmin_port = start_headless_garmin(output, stack)
+            sdk = None
+        else:
+            compose, garmin_port = None, None
+            sdk = Path(run(*sdk_command).stdout.decode().strip())
+        serial = select_emulator(adb, emulator, args.serial, args.avd, headless=args.headless, cleanup=stack)
+        if not args.headless and not listening(1234):
+            subprocess.run(["just", "garmin-simulator"], cwd=ROOT, check=True, timeout=30)
+            wait_for("the Garmin simulator on port 1234", lambda: listening(1234))
+
+        suite = Suite(adb, serial, sdk, output, openssl, compose=compose)
+        existing_forward = f"{serial} tcp:7381 tcp:7381"
+        forwards = suite.phone("forward", "--list").stdout.decode().splitlines()
+        if not args.headless and existing_forward in forwards:
             suite.phone("forward", "--remove", "tcp:7381")
             stack.callback(suite.phone, "forward", "--no-rebind", "tcp:7381", "tcp:7381", check=False)
         port = int(suite.phone("forward", "tcp:0", "tcp:17381").stdout)
         stack.callback(suite.phone, "forward", "--remove", f"tcp:{port}", check=False)
-        tether = stack.enter_context(Tether(port))
+        tether = stack.enter_context(Tether(port, garmin_port=garmin_port))
         try:
             print("Building the Garmin watch test app.", flush=True)
             suite.build_watch()
@@ -461,6 +640,10 @@ def main():
                 with contextlib.suppress(RuntimeError, subprocess.SubprocessError):
                     suite.phone_log()
             suite.stop_launchers()
+            if compose is not None:
+                with contextlib.suppress(OSError, RuntimeError, subprocess.SubprocessError):
+                    logs = run(*compose, "logs", "--no-color", check=False, timeout=15)
+                    (output / "garmin-simulator.log").write_bytes(logs.stdout + logs.stderr)
 
 
 if __name__ == "__main__":

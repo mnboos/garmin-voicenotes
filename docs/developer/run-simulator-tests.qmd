@@ -4,6 +4,57 @@ aliases:
   - /run-simulator-tests.html
 ---
 
+## Headless simulator with Docker Compose
+
+1. Extract Garmin's Linux x86-64 Connect IQ SDK 9.3.0 into `.tools/connectiq-linux/sdk` so that `sdk/bin/simulator` exists. Keep the SDK's executable permissions. This Ubuntu 22.04 image matches the SDK version pinned in CI; SDK 9.3.1 needs a different Linux runtime and BLE callback declarations.
+2. Copy the SDK Manager's `Devices` directory into `.tools/connectiq-linux`. Install the `fenix847mm` profile in SDK Manager first. Copy `Fonts` alongside `Devices` if your SDK Manager provides it.
+3. Start the simulator from the repository root.
+
+```sh
+just garmin-simulator-headless
+```
+
+Set `GARMIN_SIMULATOR_FILES` in `.env` to use a different directory containing `sdk`, `Devices`, and optionally `Fonts`. The service generates its own development signing key.
+
+The Garmin files mount must be writable: the compiler creates `sdk/bin/default.jungle` on its first run.
+
+### Run tests
+
+```sh
+docker compose -f compose.dev.yaml exec -T garmin-simulator bash tests/watch/run.sh
+docker compose -f compose.dev.yaml exec -T garmin-simulator bash tests/phone/run.sh
+```
+
+Results are written to `bin/watch-tests/results.txt` and `bin/phone-tests/results.txt`. Run one simulator command at a time because they share a single simulated watch.
+
+The phone tests don't finish in the container yet: the Linux simulator opens an error dialog when it loads the test app and stops responding. The script gives up after five minutes. Run them on Windows or macOS with `just test-phone-sync`.
+
+### Run the app and capture a screenshot
+
+```sh
+docker compose -f compose.dev.yaml exec -T garmin-simulator bash build.sh --run
+docker compose -f compose.dev.yaml exec -T garmin-simulator import -window root bin/garmin-simulator.png
+```
+
+Capture after the app screen has loaded. The PNG contains the full virtual display. Use `xdotool` inside the service to send keyboard or mouse input before capture.
+
+Stop the service with `docker compose -f compose.dev.yaml down`.
+
+### Run the headless Garmin-to-Android acceptance suite
+
+Use the same Garmin files, an Android SDK with an installed AVD, and a checkout of the companion app. Set `VOICENOTES_COMPANION_DIR` if the runner cannot find the companion checkout.
+
+On Windows, the companion build also needs Git Bash, a JDK, and `unzip` on Git Bash's `PATH`. The headless Android instance requests 3 GB of RAM and uses software graphics; these launch options do not change the saved AVD.
+
+```sh
+just test-e2e-headless
+just test-e2e-headless My_AVD
+```
+
+The recipe starts an isolated Garmin container and boots Android without a window on the host. It starts the Garmin tether and compares the pairing codes automatically. It stops the instances it started and saves test logs and recovered audio under `.tools/simulator-tests`.
+
+To reuse an Android emulator you've already started headless, pass its serial as the second argument, for example `just test-e2e-headless Small_Phone emulator-5554`.
+
 ## Phone sync replies
 
 Run `just test-phone-sync` to check the watch's replies to the Android companion, including notes larger than 80 KB, resumed reads, and missing audio. It needs a developer key and starts the simulator if needed, with no manual steps. Run `just test-android-sync` in the companion repository for the Android side.

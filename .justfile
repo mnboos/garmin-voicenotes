@@ -62,6 +62,11 @@ garmin-simulator:
 garmin-simulator:
     "$(bash build.sh --sdk)/bin/connectiq" &
 
+[doc("Start the Garmin simulator in Docker with a virtual display.")]
+[group('garmin')]
+garmin-simulator-headless:
+    docker compose -f compose.dev.yaml up -d --build --wait garmin-simulator
+
 [doc("Launch simulator.exe with a native Windows command line.")]
 [group('garmin')]
 [windows]
@@ -146,6 +151,18 @@ test-simulator serial="":
 [windows]
 test-simulator avd="Small_Phone" serial="":
     uv run --no-project tests/simulator/run.py {{ if serial == "" { "" } else { "--serial " + quote(serial) } }} --avd {{ quote(avd) }}
+
+[doc("Run the Garmin-to-Android acceptance suite with both simulators headless.")]
+[group('test')]
+[windows]
+test-e2e-headless $avd="Small_Phone" $serial="":
+    $env:VOICENOTES_ANDROID_AVD = $env:avd; $env:ANDROID_SERIAL = $env:serial; uv run --no-project tests/simulator/run.py --headless
+
+[doc("Run the Garmin-to-Android acceptance suite with both simulators headless.")]
+[group('test')]
+[unix]
+test-e2e-headless $avd="Small_Phone" $serial="":
+    VOICENOTES_ANDROID_AVD="$avd" ANDROID_SERIAL="$serial" python3 tests/simulator/run.py --headless
 
 [doc("Run the Garmin-to-Android suite and require delivery while the watch app is closed.")]
 [group('test')]

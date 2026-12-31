@@ -1,0 +1,31 @@
+services:
+  garmin-simulator:
+    # One tag for every Compose project, so isolated test runs reuse the image.
+    image: voicenotes-garmin-simulator:dev
+    build:
+      context: ./simulator
+      dockerfile: Dockerfile
+    platform: linux/amd64
+    init: true
+    working_dir: /workspace
+    ports:
+      - "127.0.0.1::17382"
+    environment:
+      DISPLAY: ":99"
+      CONNECTIQ_SDK: /opt/connectiq/sdk
+      DEVELOPER_KEY: /tmp/connectiq-developer.der
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    volumes:
+      - type: bind
+        source: .
+        target: /workspace
+      - type: bind
+        source: ${GARMIN_SIMULATOR_FILES:-./.tools/connectiq-linux}
+        target: /opt/connectiq
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/1234"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
