@@ -22,6 +22,32 @@ function partialCaptureStatus(logger as Test.Logger) as Lang.Boolean {
 }
 
 (:test)
+function captureReportNamesFirstCause(logger as Test.Logger) as Lang.Boolean {
+    var store = new Notes();
+    var recorder = new Recorder(store);
+    var note = store.create(testFormat(), "ogg", NOTE_RECORDING);
+    recorder.note = note;
+    recorder.active = true;
+    recorder.closing = true;
+    recorder.onComplete();
+    recorder.onData([1, 2]b);
+    Test.assertEqual("Ended by the watch", recorder.report.reason);
+    Test.assert(recorder.report.visible);
+    Test.assertEqual(0, recorder.report.blocks);
+    Test.assertEqual(1, recorder.report.lateBlocks);
+    store.remove(note);
+
+    var report = new CaptureReport();
+    report.received(4, true);
+    report.end("Stopped by user", true);
+    report.end("Ended by the watch", false);
+    report.finish(4);
+    Test.assertEqual("Stopped by user", report.reason);
+    Test.assert(!report.visible);
+    return true;
+}
+
+(:test)
 function unreadCatalogueIsNotOverwritten(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
     var note = queuedNote(store);

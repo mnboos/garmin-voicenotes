@@ -32,6 +32,7 @@ class Recorder {
     var warnAt as Lang.Number = -1;
     var warned as Lang.Boolean = false;
     var draftChecked as Lang.Boolean = false;
+    var report as CaptureReport = new CaptureReport();
     function initialize(notes as Notes) {
         store = notes;
     }
@@ -57,6 +58,7 @@ class Recorder {
         }
         trimStartMs = 0;
         trimEndAtMs = null;
+        report = new CaptureReport();
         feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, START_TONE_HZ);
         note = null;
         partial = false;
@@ -78,6 +80,7 @@ class Recorder {
             note = store.create(format, ext, state);
             readLimit();
             started = System.getTimer();
+            report.started = started;
             var cueEnd = feedbackEndsAt;
             if (cueEnd != null && cueEnd > started) {
                 trimStartMs = cueEnd - started;
@@ -90,6 +93,8 @@ class Recorder {
             startRedraw();
         } catch (e) {
             Log.warn("Start recording", e);
+            report.fail("Start failed", e);
+            report.finish(0);
             active = false;
             finishing = false;
             message = "Cannot record / storage full";
@@ -135,6 +140,7 @@ class Recorder {
             return;
         }
         finishing = true;
+        report.end(closing ? "App closed" : "Stopped by user", true);
         var requested = System.getTimer();
         var elapsed = requested - started;
         stoppedMs = elapsed;
@@ -179,15 +185,18 @@ class Recorder {
             message = "Ends in " + (limit - current.seconds) + " s";
         }
         if (limit > 0 && current.seconds >= limit) {
+            report.end("Time limit", true);
             stop();
             return;
         }
         if (System.getTimer() - lastData > 15000) {
             partial = true;
+            report.end("No data for 15 s", false);
             stop();
         }
     }
     function onData(data as Lang.ByteArray) as Void {
+        report.received(data.size(), active);
         if (!active || note == null || data.size() == 0) {
             return;
         }
@@ -196,6 +205,7 @@ class Recorder {
             store.append(note, data);
         } catch (e) {
             Log.warn("Save recording chunk", e);
+            report.fail("Saving failed", e);
             partial = true;
             stop();
         }
@@ -205,11 +215,13 @@ class Recorder {
         if (!active) {
             return;
         }
+        report.end("Ended by the watch", false);
         finishCapture();
     }
     function onError(error as Audio.Capture.Error) as Void {
         if (active) {
             partial = true;
+            report.end("Capture error " + error, false);
             finishCapture();
             message = "Capture error " + error;
             WatchUi.requestUpdate();
@@ -231,6 +243,7 @@ class Recorder {
         }
         active = false;
         finishing = false;
+        report.finish(current.bytes);
         message =
             current.bytes == 0
                 ? "No audio received"
