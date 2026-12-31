@@ -54,3 +54,28 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src -e CONNECTIQ_SDK=/connectiq \
             --entrypoint /bin/sh "$CONNECTIQ_IMAGE" \
             -c 'apk add --no-cache -q bash python3 openssl && bash build.sh --package'
+
+  watch-tests:
+    name: Watch tests in the simulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The same pinned image as the build job. It provides the SDK and the device profiles.
+      CONNECTIQ_IMAGE: ghcr.io/blackshadev/garmin-connectiq-tools@sha256:5188a3bf7cf6511cb82c025666a4025edd0ec12218425a29e18d50c7594ca865
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Copy the SDK and device profiles
+        run: |
+          mkdir -p "$RUNNER_TEMP/garmin"
+          docker create --name sdk "$CONNECTIQ_IMAGE"
+          docker cp sdk:/connectiq "$RUNNER_TEMP/garmin/sdk"
+          docker cp sdk:/root/.Garmin/ConnectIQ "$RUNNER_TEMP/garmin/home"
+          docker rm sdk
+          ls "$RUNNER_TEMP/garmin/sdk/bin" "$RUNNER_TEMP/garmin/home"
+      - name: Run the watch tests
+        run: |
+          docker run --rm -v "$PWD:/src" -v "$RUNNER_TEMP/garmin/sdk:/connectiq" \
+            -v "$RUNNER_TEMP/garmin/home:/root/.Garmin/ConnectIQ" \
+            -w /src -e CONNECTIQ_SDK=/connectiq ubuntu:22.04 bash tests/watch/ci.sh
