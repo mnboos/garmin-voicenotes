@@ -13,6 +13,8 @@ class Recorder {
     const STOP_TONE_HZ = 1000;
     const MS_PER_SECOND = 1000;
     const REDRAW_MS = 100;
+    const MAX_HEADER_ONLY_BYTES = 4096;
+    const MIN_SOUND_MS = 100;
     var store as Notes;
     var note as Note? = null;
     var active as Lang.Boolean = false;
@@ -119,16 +121,18 @@ class Recorder {
             :frequency => Audio.FREQ_16_KHZ,
             :channels => Audio.CHANNEL_MONO
         };
-        if (Audio.Capture.isFormatSupported(opus)) {
-            return opus;
-        }
         var wav = {
             :containerFormat => Audio.CONTAINER_WAV,
             :codec => Audio.CODEC_LPCM,
             :frequency => Audio.FREQ_8_KHZ,
             :channels => Audio.CHANNEL_MONO
         };
-        return Audio.Capture.isFormatSupported(wav) ? wav : null;
+        var first = Settings.readToggle(SETTING_RECORD_WAV) ? wav : opus;
+        var second = first == wav ? opus : wav;
+        if (Audio.Capture.isFormatSupported(first)) {
+            return first;
+        }
+        return Audio.Capture.isFormatSupported(second) ? second : null;
     }
     function shutdown() as Void {
         closing = true;
@@ -243,6 +247,8 @@ class Recorder {
         }
         active = false;
         finishing = false;
+        report.format = current.extension;
+        report.silent = holdsNoSound(current);
         report.finish(current.bytes);
         message =
             current.bytes == 0
@@ -264,6 +270,19 @@ class Recorder {
             feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, STOP_TONE_HZ);
         }
         WatchUi.requestUpdate();
+    }
+    // Some watches deliver only the file header. Longer notes are not checked, to stay fast.
+    function holdsNoSound(current as Note) as Lang.Boolean {
+        if (current.bytes == 0 || current.bytes > MAX_HEADER_ONLY_BYTES) {
+            return current.bytes == 0;
+        }
+        try {
+            var duration = AudioTrim.durationMs(current);
+            return duration == null || duration < MIN_SOUND_MS;
+        } catch (e) {
+            Log.warn("Measure recording", e);
+            return false;
+        }
     }
     function trimFeedback(current as Note) as Void {
         try {

@@ -48,6 +48,20 @@ function captureReportNamesFirstCause(logger as Test.Logger) as Lang.Boolean {
 }
 
 (:test)
+function headerOnlyRecordingCountsAsSilent(logger as Test.Logger) as Lang.Boolean {
+    var store = new Notes();
+    var recorder = new Recorder(store);
+    var sound = twoPageOpusNote(store);
+    Test.assert(!recorder.holdsNoSound(sound));
+    var headers = store.create(opusFormat(), "ogg", NOTE_RECORDING);
+    store.append(headers, NoteStorage.readChunk(sound.id, 0) as Lang.ByteArray);
+    Test.assert(recorder.holdsNoSound(headers));
+    store.remove(sound);
+    store.remove(headers);
+    return true;
+}
+
+(:test)
 function unreadCatalogueIsNotOverwritten(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
     var note = queuedNote(store);

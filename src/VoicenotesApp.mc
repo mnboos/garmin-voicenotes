@@ -459,6 +459,7 @@ class VoicenotesApp extends Application.AppBase {
             )
         );
         addSettingToggle(menu, "Noise filter", SETTING_NOISE_FILTER);
+        addSettingToggle(menu, "Record as WAV", SETTING_RECORD_WAV);
         if (RecordButton.bottomLeftAvailable()) {
             menu.addItem(
                 new WatchUi.MenuItem(

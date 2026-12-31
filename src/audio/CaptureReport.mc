@@ -12,6 +12,8 @@ class CaptureReport {
     var bytes as Lang.Number = 0;
     var firstDataMs as Lang.Number? = null;
     var lateBlocks as Lang.Number = 0;
+    var format as Lang.String = "";
+    var silent as Lang.Boolean = false;
     var visible as Lang.Boolean = false;
 
     function initialize() {
@@ -49,7 +51,7 @@ class CaptureReport {
     }
 
     function finish(savedBytes as Lang.Number) as Void {
-        visible = !requested || savedBytes == 0;
+        visible = !requested || savedBytes == 0 || silent;
         if (visible) {
             Log.warn("Recording ended", text());
         }
@@ -62,7 +64,10 @@ class CaptureReport {
         if (failure != null) {
             lines += "\n" + failure;
         }
-        lines += "\n" + blocks + " blocks, " + bytes + " B";
+        lines += "\n" + format + " " + blocks + " blocks, " + bytes + " B";
+        if (silent && bytes > 0) {
+            lines += "\nHeader only, no sound";
+        }
         var first = firstDataMs;
         if (first != null) {
             lines += "\nfirst at " + seconds(first);
