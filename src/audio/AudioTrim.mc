@@ -50,8 +50,10 @@ module AudioTrim {
             var info = wavInfo(first);
             if (info != null && note.bytes >= info.dataOffset) {
                 var bytes = note.bytes - info.dataOffset;
-                return (bytes / info.byteRate) * MS_PER_SECOND +
-                    ((bytes % info.byteRate) * MS_PER_SECOND) / info.byteRate;
+                return (
+                    (bytes / info.byteRate) * MS_PER_SECOND +
+                    ((bytes % info.byteRate) * MS_PER_SECOND) / info.byteRate
+                );
             }
         } else if (note.format.container == Audio.CONTAINER_OGG) {
             var head = opusHeadOffset(first);
@@ -97,7 +99,6 @@ module AudioTrim {
         return 0;
     }
 
-    // RFC 7845 uses OpusHead pre-skip and the final granule position to trim playback.
     function trimOpus(
         store as Notes,
         note as Note,
@@ -117,7 +118,12 @@ module AudioTrim {
         var raised = preSkip + startMs * OPUS_GRANULES_PER_MS;
         var end = endGranule(note);
         var target = endAtMs != null ? preSkip + endAtMs * OPUS_GRANULES_PER_MS : null;
-        if (end == null || raised >= end || raised > MAX_PRE_SKIP || (target != null && raised >= target)) {
+        if (
+            end == null ||
+            raised >= end ||
+            raised > MAX_PRE_SKIP ||
+            (target != null && raised >= target)
+        ) {
             return 0;
         }
         var result = 0;
@@ -125,7 +131,6 @@ module AudioTrim {
             result |= TRIMMED_END;
         }
         if (startMs > 0) {
-            // End trimming can rewrite the first chunk.
             first = NoteStorage.readChunk(note.id, 0);
             if (first != null && opusHeadOffset(first) == head) {
                 var preSkipAt = head + OPUS_PRE_SKIP_OFFSET;
@@ -228,7 +233,10 @@ module AudioTrim {
         var prefixCount = 1;
         var startOffset = dataOffset + startBytes;
         var endOffset = dataOffset + endBytes;
-        while (prefix.size() < endOffset && prefix.size() - startOffset < (prefixCount - 1) * block) {
+        while (
+            prefix.size() < endOffset &&
+            prefix.size() - startOffset < (prefixCount - 1) * block
+        ) {
             var next = NoteStorage.readChunk(note.id, prefixCount);
             if (next == null || prefix.size() + next.size() > MAX_WAV_PREFIX_BYTES) {
                 return 0;
@@ -259,7 +267,6 @@ module AudioTrim {
         }
         first.addAll(prefix.slice(startOffset, firstEnd));
         if (startBytes > 0) {
-            // Retain the existing indices by distributing whole frames across the affected chunks.
             for (var index = 1; index <= extraChunks; index++) {
                 var at = firstEnd + (index - 1) * block;
                 var stop = index == extraChunks ? prefixEnd : at + block;

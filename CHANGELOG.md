@@ -1,3 +1,10 @@
+# 26.12.2
+
+**Playback**
+
+- Allow skipping forwards/backwards during playback
+- App starts instantly because loading of recordings is deferred
+
 # 26.12.1
 
 **Recording**

@@ -22,15 +22,32 @@ function partialCaptureStatus(logger as Test.Logger) as Lang.Boolean {
 }
 
 (:test)
+function unreadCatalogueIsNotOverwritten(logger as Test.Logger) as Lang.Boolean {
+    var store = new Notes();
+    var note = queuedNote(store);
+    var reopened = new Notes();
+    Test.assert(!reopened.loaded);
+    reopened.save();
+    Test.assert(reopened.loaded);
+    var found = false;
+    var items = new Notes().list();
+    for (var i = 0; i < items.size(); i++) {
+        found = found || items[i].id.equals(note.id);
+    }
+    Test.assert(found);
+    store.remove(note);
+    return true;
+}
+
+(:test)
 function interruptedAppendRecovery(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
     var note = store.create(testFormat(), "ogg", NOTE_RECORDING);
     note.seconds = 2;
     store.append(note, [1, 2]b);
-    // Model a shutdown after the next window reaches storage, before catalog save.
     NoteStorage.writeChunk(note.id, 1, [3]b);
     var reopened = new Notes();
-    var recovered = reopened.items[reopened.items.size()-1];
+    var recovered = reopened.list()[reopened.list().size()-1];
     Test.assertEqual(NOTE_INTERRUPTED, recovered.state);
     Test.assertEqual(2, recovered.bytes);
     Test.assertEqual(2, recovered.seconds);
@@ -44,7 +61,7 @@ function interruptedAppendRecovery(logger as Test.Logger) as Lang.Boolean {
 (:test)
 function interruptedDeletionRecovery(logger as Test.Logger) as Lang.Boolean {
     var store = new Notes();
-    var count = store.items.size();
+    var count = store.list().size();
     var note = store.create(testFormat(), "wav", NOTE_RECORDING);
     store.append(note, [1]b);
     store.append(note, [2]b);
@@ -52,7 +69,7 @@ function interruptedDeletionRecovery(logger as Test.Logger) as Lang.Boolean {
     store.save();
     NoteStorage.deleteChunk(note.id, 0);
     var reopened = new Notes();
-    Test.assertEqual(count, reopened.items.size());
+    Test.assertEqual(count, reopened.list().size());
     Test.assert(NoteStorage.readChunk(note.id, 0) == null);
     Test.assert(NoteStorage.readChunk(note.id, 1) == null);
     return true;
@@ -146,7 +163,7 @@ function previouslyInterruptedNoteReclaimsUncommittedWindow(logger as Test.Logge
     store.save();
     NoteStorage.writeChunk(note.id, 1, [5]b);
     var reopened = new Notes();
-    var recovered = reopened.items[reopened.items.size()-1];
+    var recovered = reopened.list()[reopened.list().size()-1];
     Test.assert(NoteStorage.readChunk(recovered.id, 1) == null);
     var audio = NoteStorage.readChunk(recovered.id, 0);
     Test.assertEqual(4, audio == null ? -1 : audio.size());
@@ -170,26 +187,25 @@ function syncedNoteFollowsRetentionSetting(logger as Test.Logger) as Lang.Boolea
     store.removeSynced(day);
     Test.assertEqual(day, note.synced);
     store.removeSynced(30 * day);
-    Test.assert(store.items.indexOf(note) >= 0);
+    Test.assert(store.list().indexOf(note) >= 0);
 
     Settings.setRetentionDays(-1);
     store.removeSynced(40 * day);
-    Test.assert(store.items.indexOf(note) >= 0);
+    Test.assert(store.list().indexOf(note) >= 0);
 
     Settings.setRetentionDays(30);
     store.removeSynced(31 * day);
-    Test.assertEqual(-1, store.items.indexOf(note));
+    Test.assertEqual(-1, store.list().indexOf(note));
 
-    // The phone has it, but the receiver still waits for automatic upload.
     note = queuedNote(store);
     NoteStorage.savePhoneReceipt(note.id);
     Settings.setRetentionDays(0);
     store.removeSynced(day);
-    Test.assert(store.items.indexOf(note) >= 0);
+    Test.assert(store.list().indexOf(note) >= 0);
 
     SyncTargets.save(note, {0 => [url, SyncTargets.COMPLETE, false, 0]});
     store.removeSynced(day);
-    Test.assertEqual(-1, store.items.indexOf(note));
+    Test.assertEqual(-1, store.list().indexOf(note));
     Settings.setRetentionDays(-1);
     return true;
 }
@@ -202,7 +218,6 @@ function recordButtonAutoStaysTopRightWithoutRide(logger as Test.Logger) as Lang
     Test.assertEqual(Settings.RECORD_BUTTON_BOTTOM_LEFT, Settings.recordButton());
     Settings.setRecordButton(Settings.RECORD_BUTTON_AUTO);
     Test.assertEqual(Settings.RECORD_BUTTON_AUTO, Settings.recordButton());
-    // No activity runs in the test simulator.
     Test.assert(!RecordButton.bottomLeft());
     Settings.setRecordButton(Settings.RECORD_BUTTON_TOP_RIGHT);
     return true;
@@ -262,7 +277,6 @@ function twoPageOpusNote(store as Notes) as Note {
 
 (:test)
 function oggChecksumMatchesEncoder(logger as Test.Logger) as Lang.Boolean {
-    // First page of an Ogg Opus file written by ffmpeg.
     var page = [0x4f, 0x67, 0x67, 0x53, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0xb9, 0x31, 0x24, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x75, 0x14, 0x30, 0x0d,
         0x01, 0x13, 0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64, 0x01, 0x01, 0x38, 0x01,
@@ -403,4 +417,192 @@ function checkWavTrim(startMs as Lang.Number, expectedFirstPcmBytes as Lang.Numb
     Test.assertEqual(2400, last.size());
     Test.assertEqual(900 - startMs, AudioTrim.durationMs(note));
     store.remove(note);
+}
+
+(:test)
+function seekTargetStaysWithinNote(logger as Test.Logger) as Lang.Boolean {
+    Test.assertEqual(12000, AudioSeek.targetMs(7000, 5000, 20000));
+    Test.assertEqual(2000, AudioSeek.targetMs(7000, -5000, 20000));
+    Test.assertEqual(0, AudioSeek.targetMs(3000, -5000, 20000));
+    Test.assertEqual(20000, AudioSeek.targetMs(17000, 5000, 20000));
+    var once = AudioSeek.targetMs(7000, 5000, 20000);
+    Test.assertEqual(17000, AudioSeek.targetMs(once, 5000, 20000));
+    return true;
+}
+
+(:test)
+function seekLabelsMatchButtonLayout(logger as Test.Logger) as Lang.Boolean {
+    Test.assertEqual(5000, SeekButtons.deltaAt(0.14, 0.5, true));
+    Test.assertEqual(-5000, SeekButtons.deltaAt(0.17, 0.69, true));
+    Test.assertEqual(0, SeekButtons.deltaAt(0.5, 0.48, true));
+    Test.assertEqual(0, SeekButtons.deltaAt(0.8, 0.48, true));
+    Test.assertEqual(-5000, SeekButtons.deltaAt(0.2, 0.48, false));
+    Test.assertEqual(5000, SeekButtons.deltaAt(0.8, 0.48, false));
+    Test.assertEqual(0, SeekButtons.deltaAt(0.5, 0.48, false));
+    Test.assertEqual(0, SeekButtons.deltaAt(0.2, 0.8, false));
+    return true;
+}
+
+// Three seconds of 8 kHz PCM in uneven chunks. The header sizes are finalized.
+function seekableWavNote(store as Notes) as Note {
+    var note = store.create(testFormat(), "wav", NOTE_RECORDING);
+    var first = [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45,
+        0x66, 0x6d, 0x74, 0x20, 16, 0, 0, 0, 1, 0, 1, 0, 0x40, 0x1f, 0, 0,
+        0x80, 0x3e, 0, 0, 2, 0, 16, 0, 0x64, 0x61, 0x74, 0x61, 0, 0, 0, 0]b;
+    AudioTrim.put32(first, AudioTrim.RIFF_SIZE_OFFSET, 48036);
+    AudioTrim.put32(first, 40, 48000);
+    first.addAll(new [7000]b);
+    store.append(note, first);
+    var sizes = [9000, 7999, 8001, 8000, 8000];
+    for (var i = 0; i < sizes.size(); i++) {
+        store.append(note, new [sizes[i]]b);
+    }
+    return note;
+}
+
+(:test)
+function wavSeekFindsByteFromEitherDirection(logger as Test.Logger) as Lang.Boolean {
+    var store = new Notes();
+    var note = seekableWavNote(store);
+    Test.assertEqual(3000, AudioSeek.durationMs(note));
+    // 1500 ms is PCM byte 24000, one byte into the fourth chunk.
+    var nearStart = new ChunkPosition(0, 0);
+    var nearEnd = new ChunkPosition(note.chunks, note.bytes);
+    var origins = [nearStart, nearEnd] as Lang.Array<ChunkPosition>;
+    for (var i = 0; i < origins.size(); i++) {
+        var start = AudioSeek.locate(note, 1500, origins[i]) as PlaybackStart;
+        Test.assertEqual(3, start.chunk.index);
+        Test.assertEqual(24043, start.chunk.firstByte);
+        Test.assertEqual(1, start.offset);
+        Test.assertEqual(1500, start.positionMs);
+        var header = start.prefix as Lang.ByteArray;
+        Test.assertEqual(24036, AudioTrim.u32(header, AudioTrim.RIFF_SIZE_OFFSET));
+        Test.assertEqual(24000, AudioTrim.u32(header, 40));
+    }
+    var whole = AudioSeek.locate(note, 0, nearEnd) as PlaybackStart;
+    Test.assert(whole.prefix == null);
+    Test.assertEqual(0, whole.chunk.index);
+    Test.assert(AudioSeek.locate(note, 3000, nearStart) == null);
+    store.remove(note);
+    return true;
+}
+
+(:test)
+function opusSeekStartsAtPageAndSkipsToTarget(logger as Test.Logger) as Lang.Boolean {
+    var store = new Notes();
+    var note = twoPageOpusNote(store);
+    Test.assertEqual(2000, AudioSeek.durationMs(note));
+    var stored = NoteStorage.readChunk(note.id, 0) as Lang.ByteArray;
+    var preSkipOffset = AudioTrim.OGG_HEADER_BYTES + 1 + AudioTrim.OPUS_PRE_SKIP_OFFSET;
+    for (var near = 0; near <= note.chunks; near++) {
+        var late = AudioSeek.locate(note, 1500, new ChunkPosition(near, 0)) as PlaybackStart;
+        Test.assertEqual(2, late.chunk.index);
+        Test.assertEqual(0, late.offset);
+        Test.assertEqual(1500, late.positionMs);
+        var header = late.prefix as Lang.ByteArray;
+        Test.assertEqual(stored.size(), header.size());
+        Test.assertEqual(500 * TEST_OPUS_GRANULES_PER_MS, AudioTrim.u16(header, preSkipOffset));
+        Test.assert(validOggPage(header, 0));
+        var early = AudioSeek.locate(note, 500, new ChunkPosition(near, 0)) as PlaybackStart;
+        Test.assertEqual(1, early.chunk.index);
+        Test.assertEqual(500, early.positionMs);
+    }
+    // The stored header keeps its own pre-skip.
+    var after = NoteStorage.readChunk(note.id, 0) as Lang.ByteArray;
+    Test.assertEqual(TEST_OPUS_PRE_SKIP, AudioTrim.u16(after, preSkipOffset));
+    store.remove(note);
+    return true;
+}
+
+(:test)
+function opusSeekReadsPagesAcrossChunks(logger as Test.Logger) as Lang.Boolean {
+    var store = new Notes();
+    var whole = twoPageOpusNote(store);
+    var bytes = []b;
+    for (var i = 0; i < whole.chunks; i++) {
+        bytes.addAll(NoteStorage.readChunk(whole.id, i) as Lang.ByteArray);
+    }
+    var headers = (NoteStorage.readChunk(whole.id, 0) as Lang.ByteArray).size();
+    var firstPage = (NoteStorage.readChunk(whole.id, 1) as Lang.ByteArray).size();
+    // Split both page headers between chunks.
+    var note = store.create(opusFormat(), "ogg", NOTE_RECORDING);
+    store.append(note, bytes.slice(0, headers + 10));
+    store.append(note, bytes.slice(headers + 10, headers + firstPage + 3));
+    store.append(note, bytes.slice(headers + firstPage + 3, null));
+    for (var near = 0; near <= note.chunks; near++) {
+        var start = AudioSeek.locate(note, 1500, new ChunkPosition(near, 0)) as PlaybackStart;
+        Test.assertEqual(1, start.chunk.index);
+        Test.assertEqual(firstPage - 10, start.offset);
+        Test.assertEqual(1500, start.positionMs);
+    }
+    store.remove(note);
+    store.remove(whole);
+    return true;
+}
+
+// Twelve one-second pages of about 32 kbit/s. Seeking must stay within the watchdog limit.
+(:test)
+function opusSeekHandlesHighBitrate(logger as Test.Logger) as Lang.Boolean {
+    var store = new Notes();
+    var headers = twoPageOpusNote(store);
+    var note = store.create(opusFormat(), "ogg", NOTE_RECORDING);
+    var pending = NoteStorage.readChunk(headers.id, 0) as Lang.ByteArray;
+    var headerBytes = pending.size();
+    var segments = 16;
+    var pageBytes = AudioTrim.OGG_HEADER_BYTES + segments + segments * 250;
+    var pageGranules = TEST_OPUS_PAGE_MS * TEST_OPUS_GRANULES_PER_MS;
+    for (var second = 1; second <= 12; second++) {
+        var page = [0x4f, 0x67, 0x67, 0x53, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, segments]b;
+        AudioTrim.put32(page, AudioTrim.OGG_GRANULE_OFFSET, TEST_OPUS_PRE_SKIP + second * pageGranules);
+        for (var i = 0; i < segments; i++) {
+            page.add(250);
+        }
+        page.addAll(new [segments * 250]b);
+        pending.addAll(page);
+        while (pending.size() >= 4096) {
+            store.append(note, pending.slice(0, 4096));
+            pending = pending.slice(4096, null);
+        }
+    }
+    store.append(note, pending);
+    var fromEnd = new ChunkPosition(note.chunks - 1, 0);
+    var targets = [6500, 1500];
+    for (var i = 0; i < targets.size(); i++) {
+        var start = AudioSeek.locate(note, targets[i], fromEnd) as PlaybackStart;
+        Test.assertEqual(targets[i], start.positionMs);
+        Test.assertEqual(
+            headerBytes + (targets[i] / 1000) * pageBytes,
+            start.chunk.index * 4096 + start.offset
+        );
+    }
+    store.remove(note);
+    store.remove(headers);
+    return true;
+}
+
+(:test)
+function opusSeekReadsHeadersAcrossChunks(logger as Test.Logger) as Lang.Boolean {
+    var store = new Notes();
+    var whole = twoPageOpusNote(store);
+    var headers = NoteStorage.readChunk(whole.id, 0) as Lang.ByteArray;
+    var headLength = AudioTrim.pageLength(headers, 0) as Lang.Number;
+    var note = store.create(opusFormat(), "ogg", NOTE_RECORDING);
+    store.append(note, headers.slice(0, headLength));
+    store.append(note, headers.slice(headLength, headLength + 20));
+    store.append(note, headers.slice(headLength + 20, null));
+    store.append(note, NoteStorage.readChunk(whole.id, 1) as Lang.ByteArray);
+    store.append(note, NoteStorage.readChunk(whole.id, 2) as Lang.ByteArray);
+    for (var near = 0; near <= note.chunks; near++) {
+        var late = AudioSeek.locate(note, 1500, new ChunkPosition(near, 0)) as PlaybackStart;
+        Test.assertEqual(4, late.chunk.index);
+        Test.assertEqual(headers.size(), (late.prefix as Lang.ByteArray).size());
+        var early = AudioSeek.locate(note, 500, new ChunkPosition(near, 0)) as PlaybackStart;
+        Test.assertEqual(3, early.chunk.index);
+        Test.assertEqual(0, early.offset);
+        Test.assertEqual(500, early.positionMs);
+    }
+    store.remove(note);
+    store.remove(whole);
+    return true;
 }
