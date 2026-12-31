@@ -184,6 +184,7 @@ function recoveredDraftRequiresDecision(logger as Test.Logger) as Lang.Boolean {
 
     var reopened = new Notes();
     var recorder = new Recorder(reopened);
+    recorder.restoreDraft();
     Test.assert(recorder.awaitingDecision);
     var recovered = recorder.note;
     if (recovered == null) {
