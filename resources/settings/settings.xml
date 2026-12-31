@@ -28,6 +28,7 @@
         </settingConfig>
     </setting>
     <setting propertyKey="@Properties.warnBeforeEnd" title="@Strings.WarnLabel"><settingConfig type="boolean"/></setting>
+    <setting propertyKey="@Properties.karooRemote" title="@Strings.KarooRemoteLabel"><settingConfig type="boolean"/></setting>
     <setting propertyKey="@Properties.retentionDays" title="@Strings.RetentionLabel">
         <settingConfig type="list">
             <listEntry value="-1">@Strings.RetentionKeep</listEntry>

@@ -38,6 +38,7 @@ Open **Recording** to change these options:
 - **Auto-save** saves notes when you stop. Turn it off to choose after each recording. Press the record button or tap **Save** to keep the note. Press **BACK** or tap **Delete** to discard it.
 - **Warn before end** vibrates 10 seconds before the time limit.
 - **Noise filter** reduces background noise on watches that support it. It is off by default.
+- **Karoo remote** starts and stops recordings from a [button on a Hammerhead Karoo](how-to/karoo-remote.qmd). It is off by default.
 
 Open **Alerts** to set vibration and sound for the start and end of a recording. Recording starts as soon as you press the record button. Voicenotes trims the alert from the saved audio.
 

@@ -22,6 +22,7 @@ website:
           contents:
             - upload.qmd
             - how-to/home-assistant-notifications.qmd
+            - how-to/karoo-remote.qmd
         - href: privacy.qmd
           text: Privacy
     - title: Developer docs
