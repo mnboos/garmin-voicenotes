@@ -65,6 +65,8 @@ Sync to the companion is on by default. To keep recordings off your phone, turn 
 
 - **Garmin Connect.** Open Voicenotes on both devices and tap **Sync now** again.
 - **Direct Bluetooth.** Open Voicenotes on both devices and choose **Saved notes → Sync → Direct Bluetooth** on your watch.
+    - **Open Android direct sync** means the watch did not find the phone. Check that **Sync without Garmin Connect** is on.
+    - **Phone did not connect** means the watch found the phone, but the connection was never established.
 
 To let an active transfer continue for up to three minutes while the phone is locked, turn on **Allow sync to finish while locked** and grant the requested permissions.
 

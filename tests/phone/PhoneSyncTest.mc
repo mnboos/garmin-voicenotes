@@ -157,8 +157,9 @@ function checkBlock(
     var data = decode(reply, total);
     var size = data.size();
     Test.assert(size > 0 && size <= PhoneSync.BLOCK_BYTES);
-    // Blocks never cross a storage chunk, so each read loads one chunk.
-    Test.assert((offset % CHUNK_BYTES) + size <= CHUNK_BYTES);
+    // Every block but the last is full, whatever the size of the stored chunks.
+    var left = total - offset;
+    Test.assertEqual(left < PhoneSync.BLOCK_BYTES ? left : PhoneSync.BLOCK_BYTES, size);
     Test.assertEqual(offset % 256, data[0]);
     Test.assertEqual((offset + size - 1) % 256, data[size - 1]);
     return size;
@@ -297,10 +298,61 @@ function phoneResumesMidTransfer(logger as Test.Logger) as Lang.Boolean {
         pairPhone();
         Test.assertEqual(CHUNK_BYTES, checkBlock(read("resume", CHUNK_BYTES), CHUNK_BYTES, total));
         // Mid-chunk, near a chunk end, and inside a later chunk.
-        Test.assertEqual(CHUNK_BYTES - 1000, checkBlock(read("resume", 1000), 1000, total));
-        Test.assertEqual(100, checkBlock(read("resume", 3996), 3996, total));
+        Test.assertEqual(CHUNK_BYTES, checkBlock(read("resume", 1000), 1000, total));
+        Test.assertEqual(CHUNK_BYTES, checkBlock(read("resume", 3996), 3996, total));
         Test.assertEqual(3 * CHUNK_BYTES - 9001, checkBlock(read("resume", 9001), 9001, total));
         Test.assertEqual(1, checkBlock(read("resume", 12287), 12287, total));
+    } finally {
+        Application.Storage.clearValues();
+    }
+    return true;
+}
+
+(:test)
+function phoneFillsBlocksFromSmallChunks(logger as Test.Logger) as Lang.Boolean {
+    Application.Storage.clearValues();
+    try {
+        var total = 10000;
+        var note = storeNote("small", total, NOTE_SAVED);
+        var whole = new [0]b;
+        for (var i = 0; i < 3; i++) {
+            whole.addAll(NoteStorage.readChunk("small", i) as Lang.ByteArray);
+        }
+        // Chunks of 700 bytes, with a shorter one at the end.
+        var chunks = 0;
+        for (var start = 0; start < total; start += 700) {
+            var end = start + 700 < total ? start + 700 : total;
+            NoteStorage.writeChunk("small", chunks, whole.slice(start, end));
+            chunks++;
+        }
+        note["chunks"] = chunks;
+        Application.Storage.setValue(NoteStorage.CATALOGUE_KEY, [note]);
+        pairPhone();
+        Test.assertEqual(4096, checkBlock(read("small", 0), 0, total));
+        Test.assertEqual(4096, checkBlock(read("small", 4096), 4096, total));
+        // A repeated request gets the same block.
+        Test.assertEqual(4096, checkBlock(read("small", 4096), 4096, total));
+        Test.assertEqual(1808, checkBlock(read("small", 8192), 8192, total));
+    } finally {
+        Application.Storage.clearValues();
+    }
+    return true;
+}
+
+(:test)
+function phoneContinuesWithoutRereading(logger as Test.Logger) as Lang.Boolean {
+    Application.Storage.clearValues();
+    try {
+        var total = 4 * CHUNK_BYTES;
+        Application.Storage.setValue(NoteStorage.CATALOGUE_KEY, [storeNote("ahead", total, NOTE_SAVED)]);
+        pairPhone();
+        checkBlock(read("ahead", CHUNK_BYTES), CHUNK_BYTES, total);
+        // Only a lookup from the start of the note needs the first chunk.
+        NoteStorage.deleteChunk("ahead", 0);
+        checkBlock(read("ahead", CHUNK_BYTES), CHUNK_BYTES, total);
+        checkBlock(read("ahead", 2 * CHUNK_BYTES), 2 * CHUNK_BYTES, total);
+        checkBlock(read("ahead", 3 * CHUNK_BYTES), 3 * CHUNK_BYTES, total);
+        Test.assertEqual("missing", op(read("ahead", 0)));
     } finally {
         Application.Storage.clearValues();
     }
