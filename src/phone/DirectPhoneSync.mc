@@ -192,6 +192,9 @@ class DirectPhoneSync extends BluetoothLowEnergy.BleDelegate {
             app.finishDirectSync("Bluetooth read failed");
             return;
         }
+        if (app.recorder.active) {
+            app.recorder.report.bluetoothReads++;
+        }
         var marker = value[0];
         if (
             marker == DirectPhoneWire.IDLE &&

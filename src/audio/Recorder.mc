@@ -35,6 +35,7 @@ class Recorder {
     var warned as Lang.Boolean = false;
     var draftChecked as Lang.Boolean = false;
     var report as CaptureReport = new CaptureReport();
+    var lastPhoneReply as Lang.Number? = null;
     function initialize(notes as Notes) {
         store = notes;
     }
@@ -61,6 +62,10 @@ class Recorder {
         trimStartMs = 0;
         trimEndAtMs = null;
         report = new CaptureReport();
+        var replied = lastPhoneReply;
+        if (replied != null) {
+            report.sinceReplyMs = report.started - replied;
+        }
         feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, START_TONE_HZ);
         note = null;
         partial = false;

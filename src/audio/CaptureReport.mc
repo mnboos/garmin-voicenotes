@@ -14,6 +14,10 @@ class CaptureReport {
     var lateBlocks as Lang.Number = 0;
     var format as Lang.String = "";
     var silent as Lang.Boolean = false;
+    // Phone activity shortly before and during the recording.
+    var sinceReplyMs as Lang.Number? = null;
+    var phoneRequests as Lang.Number = 0;
+    var bluetoothReads as Lang.Number = 0;
     var visible as Lang.Boolean = false;
 
     function initialize() {
@@ -74,6 +78,13 @@ class CaptureReport {
         }
         if (lateBlocks > 0) {
             lines += "\n" + lateBlocks + " blocks too late";
+        }
+        var reply = sinceReplyMs;
+        if (reply != null) {
+            lines += "\nPhone reply " + seconds(reply) + " before";
+        }
+        if (phoneRequests + bluetoothReads > 0) {
+            lines += "\nPhone " + phoneRequests + ", Bluetooth " + bluetoothReads;
         }
         var firmware = System.getDeviceSettings().firmwareVersion;
         return lines + "\nFirmware " + firmware[0] + "." + firmware[1].format("%02d");
