@@ -78,6 +78,11 @@ class HomeView extends WatchUi.View {
             drawButtonHint(dc);
             return;
         }
+        if (app.recorder.report.visible && !app.recorder.active && app.player == null) {
+            drawReport(dc);
+            drawButtonHint(dc);
+            return;
+        }
         dc.setColor(
             app.recorder.active ? Graphics.COLOR_RED : Graphics.COLOR_LT_GRAY,
             Graphics.COLOR_BLACK
@@ -120,6 +125,22 @@ class HomeView extends WatchUi.View {
                 var y = h * 0.84 + row * 5;
                 dc.drawLine(w / 2 - 10, y, w / 2 + 10, y);
             }
+        }
+    }
+    // Stays until the next recording, so sync messages cannot replace it.
+    function drawReport(dc as Graphics.Dc) as Void {
+        var font = Graphics.FONT_XTINY;
+        var width = (dc.getWidth() * 0.76).toNumber();
+        var height = (dc.getHeight() * 0.62).toNumber();
+        var text = Graphics.fitTextToArea(app.recorder.report.text(), font, width, height, true);
+        if (text != null) {
+            dc.drawText(
+                dc.getWidth() / 2,
+                dc.getHeight() * 0.57,
+                font,
+                text,
+                Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER
+            );
         }
     }
     function statusMessage() as Lang.String {

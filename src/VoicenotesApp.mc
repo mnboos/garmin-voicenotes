@@ -114,7 +114,11 @@ class VoicenotesApp extends Application.AppBase {
     }
     (:companion, :typecheck(disableBackgroundCheck))
     function onPhoneMessage(message as Communications.PhoneAppMessage) as Void {
-        if (recorder.active || directSync != null) {
+        if (recorder.active) {
+            recorder.report.phoneRequests++;
+            return;
+        }
+        if (directSync != null) {
             return;
         }
         var request = message.data;
@@ -125,6 +129,7 @@ class VoicenotesApp extends Application.AppBase {
             var response = answerPhone(PhoneSync.decodeRequest(request));
             if (response != null) {
                 Communications.transmit(response, null, new PhoneReply(null));
+                recorder.lastPhoneReply = System.getTimer();
                 if (PHONE_PAIR_KEY_REPLY.equals(response[PHONE_FIELD_OPERATION])) {
                     showPairingCode();
                 }
@@ -459,6 +464,7 @@ class VoicenotesApp extends Application.AppBase {
             )
         );
         addSettingToggle(menu, "Noise filter", SETTING_NOISE_FILTER);
+        addSettingToggle(menu, "Record as WAV", SETTING_RECORD_WAV);
         if (RecordButton.bottomLeftAvailable()) {
             menu.addItem(
                 new WatchUi.MenuItem(

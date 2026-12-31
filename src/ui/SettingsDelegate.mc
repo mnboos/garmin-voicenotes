@@ -42,6 +42,7 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
             case SETTING_AUTO_RECORD:
             case SETTING_AUTO_SAVE:
             case SETTING_NOISE_FILTER:
+            case SETTING_RECORD_WAV:
             case SETTING_VIBRATE_ON_RECORD:
             case SETTING_VIBRATE_ON_STOP:
             case SETTING_SOUND_ON_START:

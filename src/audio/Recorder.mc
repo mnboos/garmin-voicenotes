@@ -13,6 +13,8 @@ class Recorder {
     const STOP_TONE_HZ = 1000;
     const MS_PER_SECOND = 1000;
     const REDRAW_MS = 100;
+    const MAX_HEADER_ONLY_BYTES = 4096;
+    const MIN_SOUND_MS = 100;
     var store as Notes;
     var note as Note? = null;
     var active as Lang.Boolean = false;
@@ -32,6 +34,8 @@ class Recorder {
     var warnAt as Lang.Number = -1;
     var warned as Lang.Boolean = false;
     var draftChecked as Lang.Boolean = false;
+    var report as CaptureReport = new CaptureReport();
+    var lastPhoneReply as Lang.Number? = null;
     function initialize(notes as Notes) {
         store = notes;
     }
@@ -57,6 +61,11 @@ class Recorder {
         }
         trimStartMs = 0;
         trimEndAtMs = null;
+        report = new CaptureReport();
+        var replied = lastPhoneReply;
+        if (replied != null) {
+            report.sinceReplyMs = report.started - replied;
+        }
         feedback(SETTING_VIBRATE_ON_RECORD, SETTING_SOUND_ON_START, START_TONE_HZ);
         note = null;
         partial = false;
@@ -78,6 +87,7 @@ class Recorder {
             note = store.create(format, ext, state);
             readLimit();
             started = System.getTimer();
+            report.started = started;
             var cueEnd = feedbackEndsAt;
             if (cueEnd != null && cueEnd > started) {
                 trimStartMs = cueEnd - started;
@@ -90,6 +100,8 @@ class Recorder {
             startRedraw();
         } catch (e) {
             Log.warn("Start recording", e);
+            report.fail("Start failed", e);
+            report.finish(0);
             active = false;
             finishing = false;
             message = "Cannot record / storage full";
@@ -114,16 +126,18 @@ class Recorder {
             :frequency => Audio.FREQ_16_KHZ,
             :channels => Audio.CHANNEL_MONO
         };
-        if (Audio.Capture.isFormatSupported(opus)) {
-            return opus;
-        }
         var wav = {
             :containerFormat => Audio.CONTAINER_WAV,
             :codec => Audio.CODEC_LPCM,
             :frequency => Audio.FREQ_8_KHZ,
             :channels => Audio.CHANNEL_MONO
         };
-        return Audio.Capture.isFormatSupported(wav) ? wav : null;
+        var first = Settings.readToggle(SETTING_RECORD_WAV) ? wav : opus;
+        var second = first == wav ? opus : wav;
+        if (Audio.Capture.isFormatSupported(first)) {
+            return first;
+        }
+        return Audio.Capture.isFormatSupported(second) ? second : null;
     }
     function shutdown() as Void {
         closing = true;
@@ -135,6 +149,7 @@ class Recorder {
             return;
         }
         finishing = true;
+        report.end(closing ? "App closed" : "Stopped by user", true);
         var requested = System.getTimer();
         var elapsed = requested - started;
         stoppedMs = elapsed;
@@ -179,15 +194,18 @@ class Recorder {
             message = "Ends in " + (limit - current.seconds) + " s";
         }
         if (limit > 0 && current.seconds >= limit) {
+            report.end("Time limit", true);
             stop();
             return;
         }
         if (System.getTimer() - lastData > 15000) {
             partial = true;
+            report.end("No data for 15 s", false);
             stop();
         }
     }
     function onData(data as Lang.ByteArray) as Void {
+        report.received(data.size(), active);
         if (!active || note == null || data.size() == 0) {
             return;
         }
@@ -196,6 +214,7 @@ class Recorder {
             store.append(note, data);
         } catch (e) {
             Log.warn("Save recording chunk", e);
+            report.fail("Saving failed", e);
             partial = true;
             stop();
         }
@@ -205,11 +224,13 @@ class Recorder {
         if (!active) {
             return;
         }
+        report.end("Ended by the watch", false);
         finishCapture();
     }
     function onError(error as Audio.Capture.Error) as Void {
         if (active) {
             partial = true;
+            report.end("Capture error " + error, false);
             finishCapture();
             message = "Capture error " + error;
             WatchUi.requestUpdate();
@@ -231,6 +252,9 @@ class Recorder {
         }
         active = false;
         finishing = false;
+        report.format = current.extension;
+        report.silent = holdsNoSound(current);
+        report.finish(current.bytes);
         message =
             current.bytes == 0
                 ? "No audio received"
@@ -251,6 +275,19 @@ class Recorder {
             feedback(SETTING_VIBRATE_ON_STOP, SETTING_SOUND_ON_STOP, STOP_TONE_HZ);
         }
         WatchUi.requestUpdate();
+    }
+    // Some watches deliver only the file header. Longer notes are not checked, to stay fast.
+    function holdsNoSound(current as Note) as Lang.Boolean {
+        if (current.bytes == 0 || current.bytes > MAX_HEADER_ONLY_BYTES) {
+            return current.bytes == 0;
+        }
+        try {
+            var duration = AudioTrim.durationMs(current);
+            return duration == null || duration < MIN_SOUND_MS;
+        } catch (e) {
+            Log.warn("Measure recording", e);
+            return false;
+        }
     }
     function trimFeedback(current as Note) as Void {
         try {
