@@ -27,6 +27,7 @@ class Upload {
         }
         var auto = Settings.autoUpload();
         var now = System.getTimer();
+        var items = store.list();
         for (var slot = 0; slot < SyncTargets.COUNT; slot++) {
             if (now < retryAt[slot]) {
                 continue;
@@ -35,9 +36,9 @@ class Upload {
             if (target == null) {
                 continue;
             }
-            for (var scanned = 0; scanned < store.items.size(); scanned++) {
-                var i = (nextNote[slot] + scanned) % store.items.size();
-                var note = store.items[i];
+            for (var scanned = 0; scanned < items.size(); scanned++) {
+                var i = (nextNote[slot] + scanned) % items.size();
+                var note = items[i];
                 if (
                     note.bytes <= 0 ||
                     note.isState(NOTE_DELETING) ||

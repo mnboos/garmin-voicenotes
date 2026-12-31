@@ -19,4 +19,5 @@
     <property id="warnBeforeEnd" type="boolean">true</property>
     <property id="karooRemote" type="boolean">false</property>
     <property id="retentionDays" type="number">-1</property>
+    <property id="recordButton" type="number">0</property>
 </properties>

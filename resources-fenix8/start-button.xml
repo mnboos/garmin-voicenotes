@@ -1,5 +1,6 @@
 <resources>
     <!-- START button angle in degrees, counter-clockwise from 3 o'clock.
-         fenix 8 START (upper right, red ring) sits at about 2 o'clock. -->
-    <jsonData id="StartButton">{"angleDegrees": 30}</jsonData>
+         fenix 8 START (upper right, red ring) sits at about 2 o'clock,
+         DOWN (lower left) at about 8 o'clock. -->
+    <jsonData id="StartButton">{"angleDegrees": 30, "bottomLeftAngleDegrees": 210}</jsonData>
 </resources>

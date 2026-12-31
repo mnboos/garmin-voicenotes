@@ -1,8 +1,28 @@
-# Unreleased
+# 26.12.2
+
+**Playback**
+
+- Allow skipping forwards/backwards during playback
+- App starts instantly because loading of recordings is deferred
+
+# 26.12.1
+
+**Recording**
+
+- Align the functionality of the recording button with the icon-position.
+
+# 26.12.0
 
 **Recording**
 
 - Start recording as soon as you press START. The start and end sound or vibration is cut from the saved audio instead of delaying the recording
+
+**Watch menu**
+
+- Choose which button records in **Settings** > **Recording** > **Record button**: **Top right** (START), **Bottom left** (DOWN), or **Auto**, which uses DOWN while a cycling activity runs and START otherwise
+
+- Hold UP (MENU) on the main screen to open **Settings**. Touch watches without a MENU button still list **Settings** at the end of **Saved notes**. Settings are grouped into **Recording**, **Alerts** and **Sync**
+- **Saved notes** shows one **Sync** entry for **Sync now** and **Direct Bluetooth**
 
 # 26.11.4
 
